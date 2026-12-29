@@ -1,0 +1,337 @@
+/* 小米云盘 Linux 客户端 — 样式表（颜色变量由 theme.py 注入） */
+
+* {
+  outline: none;
+}
+
+window, window.background {
+  background-color: @bg;
+  color: @text;
+  font-family: "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans", "DejaVu Sans", sans-serif;
+  font-size: 14px;
+}
+
+label { color: inherit; }
+label.dim { color: @text2; }
+label.faint { color: @text3; font-size: 12px; }
+label.error { color: @danger; font-size: 13px; }
+label.success { color: @success; }
+label.accent { color: @accent; }
+label.bold { font-weight: 700; }
+label.title { font-size: 22px; font-weight: 700; }
+label.subtitle { font-size: 13px; color: @text2; }
+
+/* ------------------------------------------------ Header bar */
+headerbar.app-header {
+  background: @header;
+  background-image: none;
+  border-bottom: 1px solid @border;
+  box-shadow: none;
+  min-height: 56px;
+  padding: 0 10px 0 14px;
+}
+headerbar.app-header windowcontrols button {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.brand-title { font-size: 17px; font-weight: 700; letter-spacing: 0.2px; }
+.brand-sub { font-size: 11px; color: @text3; font-weight: 500; }
+.brand-pill {
+  background: @accent_soft; color: @accent;
+  font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
+}
+.header-search {
+  background: @surface2; border: 1px solid @border; border-radius: 99px;
+  min-height: 34px; padding: 0 8px; min-width: 260px;
+}
+.header-search:focus-within { border-color: @accent; box-shadow: 0 0 0 3px @focus; }
+.header-search text { background: transparent; }
+.header-search image { color: @text3; }
+
+/* ------------------------------------------------ Buttons */
+button {
+  background-image: none;
+  background-color: @surface;
+  border: 1px solid @border;
+  color: @text;
+  border-radius: 10px;
+  min-height: 32px;
+  padding: 4px 12px;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+button:hover { background-color: @surface2; border-color: @border_strong; }
+button:active { background-color: @pressed; }
+button:disabled { opacity: 0.45; }
+button.flat { background: transparent; border-color: transparent; color: @text2; }
+button.flat:hover { background: @hover; color: @text; }
+button.flat:checked { background: @hover; color: @text; }
+button.accent { background: @accent; border-color: @accent; color: #ffffff; font-weight: 600; }
+button.accent:hover { background: @accent_hover; border-color: @accent_hover; color: #ffffff; }
+button.accent:active { background: @accent_pressed; border-color: @accent_pressed; color: #ffffff; }
+button.accent image { color: #ffffff; }
+button.soft { background: @accent_soft; border-color: transparent; color: @accent; font-weight: 600; }
+button.soft:hover { background: @accent_soft2; }
+button.danger { color: @danger; }
+button.danger:hover { background: @danger_soft; border-color: transparent; }
+button.pill { border-radius: 99px; padding: 5px 14px; }
+button.icon-button { padding: 5px; min-width: 34px; min-height: 34px; }
+button.chip {
+  background: transparent; border-color: transparent; color: @text2;
+  border-radius: 99px; padding: 5px 14px; min-height: 30px; font-weight: 500;
+}
+button.chip:hover { background: @hover; color: @text; }
+button.chip.active { background: @accent_soft; color: @accent; font-weight: 700; }
+button.link {
+  background: transparent; border: none; color: @accent; padding: 2px 4px;
+  min-height: 24px; font-weight: 500;
+}
+button.link:hover { background: transparent; color: @accent_hover; text-decoration: underline; }
+button.crumb {
+  background: transparent; border: none; color: @text2; padding: 4px 8px;
+  min-height: 28px; border-radius: 8px; font-size: 15px; font-weight: 500;
+}
+button.crumb:hover { background: @hover; color: @text; }
+button.crumb.current { color: @text; font-weight: 700; }
+button.menu-item {
+  background: transparent; border: none; border-radius: 8px;
+  padding: 8px 12px; min-height: 34px; font-weight: 500; color: @text;
+}
+button.menu-item:hover { background: @hover; }
+button.menu-item.danger { color: @danger; }
+button.menu-item.danger:hover { background: @danger_soft; }
+
+/* ------------------------------------------------ Sidebar */
+.sidebar {
+  background-color: @sidebar;
+  border-right: 1px solid @border;
+  padding: 14px 12px 12px 12px;
+}
+.sidebar-section { color: @text3; font-size: 11px; font-weight: 700; letter-spacing: 1px; padding: 4px 10px 6px 10px; }
+button.nav-button {
+  background: transparent; border: none; border-radius: 12px;
+  padding: 10px 12px; min-height: 42px; color: @text2; font-weight: 500;
+}
+button.nav-button:hover { background: @hover; color: @text; }
+button.nav-button.active { background: @accent_soft; color: @accent; font-weight: 700; }
+button.nav-button.active image { color: @accent; }
+.nav-badge {
+  background: @accent; color: #ffffff; border-radius: 99px;
+  font-size: 11px; font-weight: 700; padding: 1px 7px; min-width: 18px;
+}
+.quota-card {
+  background: @surface; border: 1px solid @border; border-radius: 16px; padding: 14px;
+}
+.quota-ring-label { font-size: 13px; font-weight: 700; }
+.quota-value { font-size: 12px; color: @text2; }
+.account-box { padding: 6px 4px 0 4px; }
+.avatar {
+  background: @accent; color: #ffffff; border-radius: 99px;
+  font-weight: 700; font-size: 15px; min-width: 36px; min-height: 36px;
+}
+.account-name { font-weight: 600; font-size: 13px; }
+.account-id { font-size: 11px; color: @text3; }
+.sidebar-footer { font-size: 11px; color: @text3; padding: 2px 6px; }
+
+/* ------------------------------------------------ Pages */
+.page-root { background: @bg; }
+.page { padding: 20px 26px 20px 26px; }
+.page-heading { font-size: 24px; font-weight: 700; }
+.toolbar-row { min-height: 38px; }
+.selection-bar {
+  background: @accent_soft; border-radius: 12px; padding: 6px 10px 6px 14px;
+  border: 1px solid @accent_soft2;
+}
+.selection-count { color: @accent; font-weight: 700; }
+.table-head {
+  padding: 4px 10px 6px 10px; color: @text3; font-size: 12px; font-weight: 600;
+  border-bottom: 1px solid @border;
+}
+.list-surface {
+  background: @surface; border: 1px solid @border; border-radius: 16px;
+}
+.file-row {
+  padding: 7px 10px; border-radius: 10px; min-height: 46px;
+  transition: background-color 100ms ease;
+}
+.file-row:hover { background: @hover; }
+.file-row.selected { background: @accent_soft; }
+.file-row.selected:hover { background: @accent_soft2; }
+.row-title { font-size: 14px; font-weight: 500; }
+.row-sub { font-size: 11px; color: @text3; }
+.type-badge { border-radius: 10px; min-width: 38px; min-height: 38px; }
+.type-folder { background: @folder_soft; color: @folder; }
+.type-pic { background: @pic_soft; color: @pic; }
+.type-video { background: @video_soft; color: @video; }
+.type-audio { background: @audio_soft; color: @audio; }
+.type-doc { background: @doc_soft; color: @doc; }
+.type-other { background: @other_soft; color: @other; }
+.check { min-width: 20px; min-height: 20px; padding: 0; margin: 0 4px 0 0; }
+.col-size { min-width: 106px; }
+.col-time { min-width: 148px; }
+.col-menu { min-width: 36px; }
+.load-more-box { padding: 10px; }
+
+/* ------------------------------------------------ Empty / Error / Loading */
+.state-box { padding: 40px; }
+.state-icon {
+  background: @accent_soft; color: @accent; border-radius: 99px;
+  min-width: 88px; min-height: 88px;
+}
+.state-icon.danger { background: @danger_soft; color: @danger; }
+.state-title { font-size: 18px; font-weight: 700; }
+.state-desc { color: @text2; font-size: 13px; }
+
+/* ------------------------------------------------ Progress */
+progressbar { background: transparent; }
+progressbar trough { background: @track; border-radius: 99px; min-height: 6px; border: none; }
+progressbar progress { background: @accent; border-radius: 99px; min-height: 6px; border: none; }
+progressbar.thin trough, progressbar.thin progress { min-height: 4px; }
+progressbar.done progress { background: @success; }
+progressbar.failed progress { background: @danger; }
+progressbar.cancelled progress { background: @text3; }
+progressbar.quota trough, progressbar.quota progress { min-height: 7px; }
+
+/* ------------------------------------------------ Entries, switches, dropdowns */
+entry {
+  background: @surface; border: 1px solid @border; border-radius: 10px;
+  padding: 7px 10px; min-height: 34px; color: @text; box-shadow: none;
+  caret-color: @accent;
+}
+entry:focus-within { border-color: @accent; box-shadow: 0 0 0 3px @focus; }
+entry.error { border-color: @danger; }
+entry placeholder { color: @text3; }
+textview { background: transparent; color: @text; }
+switch { background: @track; border-radius: 99px; }
+switch:checked { background: @accent; }
+switch slider { background: #ffffff; }
+
+.popover {
+  background: transparent;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+}
+.popover > contents {
+  background-color: @surface; color: @text;
+  border-radius: 12px; border: 1px solid @border;
+  padding: 6px; box-shadow: 0 10px 34px @shadow;
+}
+.menu-box { padding: 0; min-width: 180px; }
+.popover separator { background: @border; min-height: 1px; margin: 4px 2px; }
+.popover modelbutton { border-radius: 8px; padding: 8px 10px; }
+.popover modelbutton:hover { background: @hover; }
+
+dropdown > button {
+  padding: 5px 10px; min-height: 32px; border-radius: 10px;
+}
+
+/* ------------------------------------------------ Cards / settings */
+.card {
+  background: @surface; border: 1px solid @border; border-radius: 16px; padding: 18px 20px;
+}
+.card-title { font-size: 15px; font-weight: 700; }
+.card-desc { font-size: 12px; color: @text2; }
+.sep { min-height: 1px; background: @border; }
+.danger-zone { border-color: @danger_soft; }
+
+/* ------------------------------------------------ Trash / transfers */
+.trash-row { padding: 9px 10px; border-radius: 10px; min-height: 44px; }
+.trash-row:hover { background: @hover; }
+.task-row {
+  background: @surface; border: 1px solid @border; border-radius: 14px; padding: 14px 16px;
+}
+.task-name { font-weight: 600; font-size: 14px; }
+.task-detail { font-size: 12px; color: @text2; }
+.task-error { color: @danger; font-size: 12px; }
+.task-speed { font-size: 12px; color: @text3; }
+.stat-pill {
+  background: @surface; border: 1px solid @border; border-radius: 14px; padding: 12px 16px;
+}
+.stat-value { font-size: 20px; font-weight: 700; }
+.stat-label { font-size: 12px; color: @text2; }
+
+/* ------------------------------------------------ Login */
+.login-root { background: @bg; }
+.login-hero {
+  background-image: linear-gradient(150deg, #ff8a2a 0%, #ff6900 48%, #e64f00 100%);
+  color: #ffffff;
+  padding: 44px 52px;
+  min-width: 420px;
+}
+.login-hero label { color: #ffffff; }
+.hero-kicker {
+  background: rgba(255, 255, 255, 0.18); border-radius: 99px;
+  padding: 4px 12px; font-size: 12px; font-weight: 600; color: #ffffff;
+}
+.hero-title { font-size: 38px; font-weight: 800; color: #ffffff; }
+.hero-desc { font-size: 15px; color: rgba(255, 255, 255, 0.88); }
+.hero-feature {
+  background: rgba(255, 255, 255, 0.14); border-radius: 12px; padding: 10px 12px;
+}
+.hero-feature label { color: #ffffff; font-size: 13px; font-weight: 500; }
+.hero-foot { color: rgba(255, 255, 255, 0.72); font-size: 12px; }
+.hero-art { color: rgba(255, 255, 255, 0.14); }
+.login-panel { padding: 30px 40px; }
+.login-card {
+  background: @surface; border: 1px solid @border; border-radius: 22px;
+  padding: 28px 30px 24px 30px; box-shadow: 0 14px 48px @shadow;
+}
+.login-title { font-size: 23px; font-weight: 700; }
+.login-sub { font-size: 13px; color: @text2; }
+.qr-frame {
+  background: #ffffff; border-radius: 18px; border: 1px solid @border; padding: 8px;
+}
+.qr-dim { background: rgba(255, 255, 255, 0.94); border-radius: 18px; color: #1b1c1f; }
+.qr-dim label { color: #1b1c1f; }
+.qr-expired-title { font-size: 15px; font-weight: 700; color: #1b1c1f; }
+.status-dot { min-width: 8px; min-height: 8px; border-radius: 99px; background: @accent; }
+.status-dot.ok { background: @success; }
+.status-dot.warn { background: @warning; }
+.login-divider { min-height: 1px; background: @border; }
+.demo-box { background: @surface2; border-radius: 14px; padding: 12px 14px; border: 1px solid @border; }
+.oauth-box { background: @surface2; border-radius: 12px; padding: 12px; border: 1px solid @border; }
+.field-label { font-size: 12px; font-weight: 600; color: @text2; }
+.mono { font-family: "Source Code Pro", "DejaVu Sans Mono", monospace; font-size: 12px; }
+
+/* ------------------------------------------------ Dialogs */
+headerbar.dialog-header {
+  background: @surface; border-bottom: 1px solid @border; box-shadow: none; min-height: 46px;
+}
+.dialog-title { font-weight: 700; font-size: 14px; }
+.dialog-body { background: @surface; padding: 20px 22px 18px 22px; }
+.dialog-window { background: @surface; border-radius: 14px; }
+.dest-row { padding: 6px 8px; border-radius: 10px; min-height: 42px; }
+.dest-row:hover { background: @hover; }
+.dest-button {
+  background: @surface2; border: 1px solid @border; border-radius: 10px;
+  padding: 6px 10px; min-height: 36px; justify-content: flex-start;
+}
+.dest-button:hover { background: @hover; border-color: @border_strong; }
+
+/* ------------------------------------------------ Toast */
+.toast {
+  background-color: @toast_bg; color: @toast_fg;
+  border-radius: 12px; padding: 10px 18px; font-weight: 500;
+  box-shadow: 0 8px 26px @shadow;
+  margin: 18px;
+}
+.toast.error { background-color: #b3261e; color: #ffffff; }
+.toast.success { background-color: #157347; color: #ffffff; }
+
+/* ------------------------------------------------ Misc */
+.dnd-hint {
+  border: 1px dashed @border_strong; border-radius: 12px; padding: 6px 12px; color: @text3; font-size: 12px;
+}
+.scrolled-list { background: transparent; }
+scrolledwindow { background: transparent; }
+scrollbar slider { min-width: 7px; min-height: 7px; border-radius: 99px; background: @scroll; }
+scrollbar trough { background: transparent; }
+separator { background: @border; min-height: 1px; }
+spinner { color: @accent; }
+.upload-active { color: @accent; font-weight: 600; font-size: 12px; }

@@ -1,0 +1,29 @@
+# Credentials, browser state and local diagnostics
+.env
+.env.*
+!.env.example
+auth.json
+credentials.json
+cookies*.json
+*storage-state*.json
+web-profile/
+*.log
+*.log.*
+*.har
+*.pem
+*.key
+
+# Build products and local caches
+/bin/
+*.deb
+*.zip
+*.tar
+*.tar.gz
+__pycache__/
+*.py[cod]
+.venv/
+web-venv/
+.DS_Store
+
+# Unrelated local document project; not part of this client
+/freezer-manual/

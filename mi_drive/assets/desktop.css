@@ -1,0 +1,20 @@
+window { background: #f5f6fa; color: #222c3d; font-size: 14px; }
+.side, .card, list { background: white; color: #222c3d; }
+.side { padding: 22px 15px; border-right: 1px solid #e4e7ed; }
+.page { padding: 24px; }
+.title { font-size: 22px; font-weight: 700; }
+.dim { color: #59667a; font-size: 13px; }
+.card, list { border: 1px solid #e4e7ed; border-radius: 15px; padding: 10px; }
+.card { padding: 28px; }
+row { padding: 10px; border-radius: 8px; }
+row:hover { background: #f5f6fa; }
+row:selected, button.active { background: #fff0e6; color: #b34400; }
+button.action { background: white; color: #263143; border: 1px solid #e1e5ed; border-radius: 10px; padding: 8px 14px; box-shadow: none; }
+button.action:hover { background: #fff5ee; color: #b34400; }
+button.action.active { background: #fff0e6; color: #b34400; border-color: #ffdfc9; font-weight: bold; }
+button.primary { background: #d95000; color: white; font-weight: bold; }
+button.primary:hover { background: #bd4600; color: white; }
+.folder { color: #e99512; }
+.file { color: #3673d8; }
+progressbar progress { background: #fa690a; }
+.debug-log { font-family: monospace; font-size: 12px; color: #1f2937; background: #f7f8fb; padding: 10px; }

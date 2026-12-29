@@ -1,0 +1,6 @@
+github.com/Guyuepp/xiaomi-drive-go v0.1.0 h1:/TQOzpoJlwsDZDp4RWqmZ+LWChZQsMHO1W4TxRa4WDA=
+github.com/Guyuepp/xiaomi-drive-go v0.1.0/go.mod h1:pD8jZZhVOhp2k+kUyerqvh1ByQ6I9Lb+CeiMYfK7L08=
+github.com/spf13/pflag v1.0.6 h1:jFzHGLGAlb3ruxLB8MhbI6A8+AQX/2eW4qeyNZXNp2o=
+github.com/spf13/pflag v1.0.6/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
+rsc.io/qr v0.2.0 h1:6vBLea5/NRMVTz8V66gipeLycZMl/+UlFmk8DvqQ6WY=
+rsc.io/qr v0.2.0/go.mod h1:IF+uZjkb9fqyeF/4tlBoynqmQxUoPfWEKh921coOuXs=

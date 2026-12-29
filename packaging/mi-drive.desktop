@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=小米云盘（非官方）
+Exec=mi-drive
+Terminal=false
+Icon=folder-remote
+Categories=Network;FileTransfer;
