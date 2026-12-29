@@ -1,0 +1,38 @@
+package main
+
+var commandDescriptions = map[string]string{
+	"mount":    "mount 远程目录 本地空目录 [--read-only] [--cache-dir 目录] [--cache-max-size 字节数]\n  Linux FUSE 实验性可写挂载，前台运行；需要 /dev/fuse 和 fuse3。请勿 sudo 运行。\n  打开文件时完整缓存，写入先落本地，关闭/ fsync 时上传整文件；失败保留恢复副本。\n  默认缓存 ~/.cache/mi-drive-cli/mount，权限须为 0700，上限每次挂载 10 GiB。\n  删除进入回收站；改名/移动拒绝覆盖已有目标，不支持空文件持久化和加密文件。\n  无原子替换、跨设备并发保证、软硬链接、锁、mmap 写入或权限/时间戳设置；不适合数据库。\n  Ctrl-C 或 fusermount3 -u 挂载点 卸载；先关闭使用文件的程序。失败缓存不会自动重放。\n  不接受 --json；请退出 shell 后运行。详见 docs/mount.md。",
+	"login":    "login\n  在交互终端显示二维码，扫码并确认后保存凭据（0600）。已有凭据不保证仍有效。",
+	"logout":   "logout\n  仅删除当前 --config-dir 下的 auth.json；不会退出官方网页，也不会删除云端文件。",
+	"status":   "status\n  请求云端配额接口，验证当前凭据可用并显示空间用量；不是仅检查本地凭据存在。",
+	"quota":    "quota\n  显示服务端返回的总空间、已用和可用字节数。",
+	"ls":       "ls [远程目录] [--fast]\n  默认列出根目录全部分页。默认查询文件加密标记；--fast 跳过该查询。\n  路径命令默认从云盘根目录解析；shell 中相对当前云盘目录。",
+	"info":     "info 远程路径或id:ID\n  显示文件或目录元数据。普通文件另查详情中的加密标记，不下载内容。",
+	"search":   "search 关键词\n  全盘搜索并获取全部分页，不局限于 shell 当前目录。",
+	"mkdir":    "mkdir [-p] 远程目录\n  创建目录；-p 创建缺失父目录。非 -p 模式要求父目录已存在。",
+	"rename":   "rename 远程路径 新名称\n  仅修改名称，不接受带斜杠的新名称；跨目录请用 mv。",
+	"mv":       "mv 远程路径... 目标目录\n  将指定项目移动到已存在目录；批量操作遇错停止，不回滚已完成项目。",
+	"cp":       "cp 远程路径... 目标目录\n  在云端复制到已存在目录；批量操作遇错停止，不回滚已完成项目。",
+	"rm":       "rm 远程路径...\n  将指定项目移入最近删除，不是永久删除。",
+	"trash":    "trash [list]\ntrash restore ID...\ntrash purge ID... --yes\n  ID 必须来自 trash list。查看最近删除、恢复或永久删除；purge 不可恢复，必须 --yes。\n  删除目录时服务端会将其中的文件分别放入最近删除，原目录 ID 不是回收站记录 ID。",
+	"upload":   "upload [-r] 本地路径... [--to 远程目录] [--name 新名称]\n  默认上传到根目录（shell 中默认当前云盘目录）。同名文件由服务端处理，可能自动改名。\n  --name 仅用于单文件。目录需 -r；不跟随符号链接，空文件拒绝上传。\n  按文件大小选择 4/8/16 MiB 块；结束时核对云端大小、目录和 SHA-1。\n  无跨进程断点续传。大文件完整验证状态见 docs/large-file-upload.md。",
+	"download": "download 远程路径... [-O 本地目录 | -o 本地文件] [--overwrite]\n  默认保存到本地当前目录；-o 仅用于单个目标。目录递归下载，但不允许下载云盘根目录。\n  写入临时文件，核对大小及可用 SHA-1 后发布；缺失 SHA-1 时明确显示仅大小已校验。\n  默认拒绝覆盖；--overwrite 允许替换文件或合并目录。加密文件在传输前拒绝。",
+	"link":     "link 远程文件或id:ID [--json]\n  获取服务端签名的临时 HTTPS 下载地址，不下载文件内容。目录和加密文件拒绝。\n  文本模式仅在 stdout 输出地址；--json 包含 expires_at（未知时 null）。\n  地址具有文件访问权限，请勿公开、写入 Git 或日志；过期后重新获取。\n  免 Cookie 与 Range 是否可用以实际存储节点响应为准，不保证固定有效期。",
+	"shell":    "shell\n  交互模式，支持 cd/pwd、lcd/lpwd、引号与相对路径；help 查看详细说明。\n  终端支持 Tab 补全命令、选项及本地/云盘路径，方向键移动光标；不保存历史。\n  不是本地 Bash，不执行系统命令；无管道、重定向、变量及通配符展开。\n  Ctrl-D 或 exit 退出；顶层不支持 --json，单条交互命令可使用 --json。",
+	"version":  "version | --version\n  显示 CLI 版本。",
+	"help":     "help [命令] | 命令 --help\n  查看总览或单个命令的用法、默认行为和限制。",
+}
+
+func commandHelp(args []string) (string, error) {
+	if len(args) == 0 {
+		return usage, nil
+	}
+	if len(args) != 1 {
+		return "", fail("用法：help [命令]")
+	}
+	text, ok := commandDescriptions[args[0]]
+	if !ok {
+		return "", fail("未知或暂未开放的命令；使用 --help 查看可用功能")
+	}
+	return text + "\n\n通用：--config-dir 目录、--json（shell 顶层除外）、-d/--debug、--log-file 文件。\n大小显示：--size-mode human|bytes|iec，默认 human（1000 进制 KB/MB/GB）；JSON 始终为字节数。\nshell 内用 size [human|bytes|iec] 查看或切换本次会话。", nil
+}

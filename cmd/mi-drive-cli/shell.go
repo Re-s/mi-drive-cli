@@ -1,0 +1,415 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"unicode"
+
+	drive "github.com/Guyuepp/xiaomi-drive-go"
+	"github.com/chzyer/readline"
+)
+
+const shellHelp = `云盘交互模式（不是本地 Bash）：
+  pwd | cd [远程目录] | cd - | ls [目录] | info 文件 | link 文件
+  mkdir [-p] 目录 | rename 路径 新名称 | mv/cp 路径... 目录 | rm 路径...
+  upload 本地路径... [--to 远程目录] | download 远程路径... [-o 本地文件]
+  lcd 本地目录 | lpwd | status | quota | search 关键词 | trash ...
+  help | exit | quit
+  size [human|bytes|iec]  查看/切换本次会话大小显示；默认 human（KB/MB/GB，1000 进制）
+远程路径相对当前云盘目录；上传默认到当前云盘目录。
+本地路径相对 lcd 目录（不会改变程序进程目录）。支持引号和反斜杠。
+终端支持 Tab 补全命令、选项、本地/云盘路径；多候选时继续按 Tab 查看/选择。
+cd/lcd 只补全目录，upload 补全本地路径，--to 补全云盘目录；支持方向键编辑。
+云盘补全只读列目录，最多等待 4 秒；失败不改动输入。管道输入不启用行编辑。
+支持单条命令的 --json；不支持管道、重定向、变量/通配符展开或执行本地程序。
+Ctrl-D 退出；Ctrl-C 取消操作并退出。不会将命令或直链写入历史文件。`
+
+// splitShell only tokenizes; input is never sent to a system shell.
+func splitShell(line string) ([]string, error) {
+	var args []string
+	var word strings.Builder
+	var quote rune
+	escaped, active := false, false
+	flush := func() {
+		if active {
+			args = append(args, word.String())
+			word.Reset()
+			active = false
+		}
+	}
+	for _, ch := range line {
+		if escaped {
+			word.WriteRune(ch)
+			escaped = false
+			active = true
+			continue
+		}
+		if quote == '\'' {
+			if ch == '\'' {
+				quote = 0
+			} else {
+				word.WriteRune(ch)
+			}
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			active = true
+			continue
+		}
+		if quote == '"' {
+			if ch == '"' {
+				quote = 0
+			} else {
+				word.WriteRune(ch)
+			}
+			continue
+		}
+		switch {
+		case ch == '\'' || ch == '"':
+			quote = ch
+			active = true
+		case unicode.IsSpace(ch):
+			flush()
+		case strings.ContainsRune("|;&<>`", ch):
+			return nil, fail("不支持 Bash 运算符、管道或重定向；特殊文件名请使用引号")
+		default:
+			word.WriteRune(ch)
+			active = true
+		}
+	}
+	if escaped || quote != 0 {
+		return nil, fail("引号或转义未结束；请在一行内输入完整命令")
+	}
+	flush()
+	return args, nil
+}
+
+func remoteShellPath(cwd, spec string) string {
+	if strings.HasPrefix(spec, "id:") {
+		return spec
+	}
+	if strings.HasPrefix(spec, "/") {
+		return path.Clean(spec)
+	}
+	return path.Join(cwd, spec)
+}
+
+func localShellPath(cwd, spec string) string {
+	if filepath.IsAbs(spec) {
+		return filepath.Clean(spec)
+	}
+	return filepath.Join(cwd, spec)
+}
+
+func shellPaths(cwd, local string, o *options, a []string, explicitTo bool) {
+	remote := func(i int) { a[i] = remoteShellPath(cwd, a[i]) }
+	switch a[0] {
+	case "ls":
+		if len(a) == 1 {
+			a = append(a, cwd)
+		} else {
+			remote(1)
+		}
+	case "info", "link", "mkdir":
+		if len(a) > 1 {
+			remote(1)
+		}
+	case "rename":
+		if len(a) > 1 {
+			remote(1)
+		}
+	case "cp", "mv", "rm", "download":
+		for i := 1; i < len(a); i++ {
+			remote(i)
+		}
+	case "upload":
+		for i := 1; i < len(a); i++ {
+			a[i] = localShellPath(local, a[i])
+		}
+		if !explicitTo {
+			o.to = cwd
+		} else {
+			o.to = remoteShellPath(cwd, o.to)
+		}
+	}
+	if a[0] == "download" {
+		if o.output != "" {
+			o.output = localShellPath(local, o.output)
+		}
+		o.dest = localShellPath(local, o.dest)
+	}
+}
+
+func shellPrint(out io.Writer, cmd string, rows []result, err error, jsonMode bool, sizeMode string) {
+	if jsonMode {
+		var issue any
+		if err != nil {
+			issue = explain(err)
+		}
+		if rows == nil {
+			rows = []result{}
+		}
+		_ = json.NewEncoder(out).Encode(result{"ok": err == nil, "results": rows, "failure": issue})
+		return
+	}
+	for _, row := range rows {
+		switch {
+		case row["action"] == "link":
+			fmt.Fprintln(out, row["url"])
+		case row["name"] != nil:
+			label := ""
+			if row["has_encrypt_info"] == true {
+				label = " [已加密]"
+			}
+			fmt.Fprintf(out, "%v\t%v\t%v\t%q%s\n", row["id"], row["type"], displaySize(row["size"], sizeMode), row["name"], label)
+		case row["total"] != nil:
+			fmt.Fprintf(out, "已登录  已用 %s  总量 %s  可用 %s\n", displaySize(row["used"], sizeMode), displaySize(row["total"], sizeMode), displaySize(row["free"], sizeMode))
+		default:
+			b, _ := json.Marshal(row)
+			fmt.Fprintln(out, string(b))
+		}
+	}
+}
+
+func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, out, errOut io.Writer) error {
+	local, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	cwd, previous := "/", "/"
+	sizeMode := base.sizeMode
+	if sizeMode == "" {
+		sizeMode = "human"
+	}
+	var editor *readline.Instance
+	completer := &shellCompleter{ctx: ctx, base: base}
+	if in == os.Stdin && out == os.Stdout && readline.DefaultIsTerminal() {
+		editor, err = readline.NewEx(&readline.Config{
+			AutoComplete: completer, HistoryLimit: -1, DisableAutoSaveHistory: true,
+			Stdout: out, Stderr: errOut,
+		})
+		if err != nil {
+			return err
+		}
+		defer editor.Close()
+	}
+	fmt.Fprintln(out, "小米云盘交互模式；help 查看帮助，exit 退出。E2EE 暂时停用。")
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 4096), 64<<10)
+	type inputLine struct {
+		text string
+		err  error
+		eof  bool
+	}
+	lines := make(chan inputLine)
+	type inputRequest struct{ prompt, cwd, local string }
+	requests := make(chan inputRequest)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			var request inputRequest
+			select {
+			case request = <-requests:
+			case <-done:
+				return
+			}
+			var line inputLine
+			if editor != nil {
+				completer.cwd, completer.local = request.cwd, request.local
+				editor.SetPrompt(request.prompt)
+				line.text, line.err = editor.Readline()
+				if line.err == readline.ErrInterrupt {
+					line.err = context.Canceled
+				}
+				line.eof = line.err != nil
+				if line.err == io.EOF {
+					line.err = nil
+				}
+			} else {
+				fmt.Fprint(out, request.prompt)
+				if scanner.Scan() {
+					line.text = scanner.Text()
+				} else {
+					line.err, line.eof = scanner.Err(), true
+				}
+			}
+			select {
+			case lines <- line:
+			case <-done:
+				return
+			}
+			if line.eof {
+				return
+			}
+		}
+	}()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		select {
+		case requests <- inputRequest{fmt.Sprintf("mi-drive:%q> ", cwd), cwd, local}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		var line inputLine
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case line = <-lines:
+		}
+		if line.eof {
+			return line.err
+		}
+		argv, err := splitShell(line.text)
+		if err != nil {
+			fmt.Fprintln(errOut, "错误：", err)
+			continue
+		}
+		if len(argv) == 0 {
+			continue
+		}
+		cmd := argv[0]
+		switch cmd {
+		case "size":
+			if len(argv) > 2 || (len(argv) == 2 && !validSizeMode(argv[1])) {
+				fmt.Fprintln(errOut, "用法：size [human|bytes|iec]")
+				continue
+			}
+			if len(argv) == 2 {
+				sizeMode = argv[1]
+			}
+			fmt.Fprintln(out, "文件大小显示：", sizeMode)
+			continue
+		case "exit", "quit":
+			if len(argv) != 1 {
+				fmt.Fprintln(errOut, "exit 不接受参数")
+				continue
+			}
+			return nil
+		case "help":
+			if len(argv) == 1 {
+				fmt.Fprintln(out, shellHelp)
+			} else {
+				text, err := commandHelp(argv[1:])
+				if err != nil {
+					fmt.Fprintln(errOut, err)
+				} else {
+					fmt.Fprintln(out, text)
+				}
+			}
+			continue
+		case "pwd":
+			if len(argv) != 1 {
+				fmt.Fprintln(errOut, "pwd 不接受参数")
+				continue
+			}
+			fmt.Fprintln(out, cwd)
+			continue
+		case "lpwd":
+			if len(argv) != 1 {
+				fmt.Fprintln(errOut, "lpwd 不接受参数")
+				continue
+			}
+			fmt.Fprintln(out, local)
+			continue
+		case "lcd":
+			if len(argv) != 2 {
+				fmt.Fprintln(errOut, "用法：lcd 本地目录")
+				continue
+			}
+			next := localShellPath(local, argv[1])
+			st, err := os.Stat(next)
+			if err != nil || !st.IsDir() {
+				fmt.Fprintln(errOut, "本地目录不存在或不可访问")
+				continue
+			}
+			local = next
+			continue
+		case "cd":
+			if len(argv) > 2 {
+				fmt.Fprintln(errOut, "用法：cd [远程目录]")
+				continue
+			}
+			next := "/"
+			if len(argv) == 2 {
+				if argv[1] == "-" {
+					next = previous
+				} else {
+					next = remoteShellPath(cwd, argv[1])
+				}
+			}
+			if strings.HasPrefix(next, "id:") {
+				fmt.Fprintln(errOut, "cd 请使用目录路径而非 ID")
+				continue
+			}
+			rows, err := execute(ctx, base, []string{"info", next}, l)
+			if err != nil {
+				fmt.Fprintln(errOut, "错误：", explain(err).Message)
+				continue
+			}
+			if len(rows) != 1 || rows[0]["type"] != drive.TypeFolder {
+				fmt.Fprintln(errOut, "目标不是目录")
+				continue
+			}
+			previous, cwd = cwd, next
+			continue
+		case "shell", "login", "logout", "mount":
+			fmt.Fprintln(errOut, "请退出交互模式后执行此命令")
+			continue
+		}
+		seed := []string{"--config-dir", base.dir, "--size-mode", sizeMode}
+		if base.demo {
+			seed = append(seed, "--demo")
+		}
+		o, args, err := parse(append(seed, argv...))
+		if err != nil {
+			fmt.Fprintln(errOut, "参数错误，输入 help 查看帮助")
+			continue
+		}
+		if args[0] == "help" {
+			fmt.Fprintln(out, shellHelp)
+			continue
+		}
+		if args[0] == "version" {
+			fmt.Fprintln(out, "mi-drive-cli "+cliVersion)
+			continue
+		}
+		// ls with no argument must be materialized before rewriting paths.
+		if args[0] == "ls" && len(args) == 1 {
+			args = append(args, cwd)
+		}
+		explicitTo := false
+		for _, arg := range argv {
+			if arg == "--to" || strings.HasPrefix(arg, "--to=") {
+				explicitTo = true
+			}
+		}
+		shellPaths(cwd, local, &o, args, explicitTo)
+		commandLog := l
+		closeLog := func() {}
+		if o.debug || o.logfile != "" {
+			commandLog, closeLog, err = logger(o)
+			if err != nil {
+				fmt.Fprintln(errOut, "无法打开调试日志")
+				continue
+			}
+		}
+		rows, err := execute(ctx, o, args, commandLog)
+		closeLog()
+		shellPrint(out, args[0], rows, err, o.json, o.sizeMode)
+		if err != nil && !o.json {
+			fmt.Fprintln(errOut, "错误：", explain(err).Message)
+		}
+	}
+}

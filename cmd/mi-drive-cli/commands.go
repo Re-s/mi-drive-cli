@@ -65,15 +65,12 @@ func (b *app) add(f *drive.File) {
 }
 func execute(ctx context.Context, o options, args []string, l *log.Logger) ([]result, error) {
 	cmd, a := args[0], args[1:]
-	if cmd == "e2ee" && (len(a) == 0 || a[0] != "verify") {
-		return webE2EE(ctx, a, o.demo)
+	if cmd == "e2ee" || o.web || o.showBrowser {
+		return nil, problem{Stage: "features", Reason: "feature_disabled", Message: "E2EE 与实验性网页传输入口暂时停用；不会修改账号保护设置，请使用官方客户端处理加密文件。"}
 	}
 	n := len(a)
-	limits := map[string][2]int{"login": {}, "logout": {}, "status": {}, "quota": {}, "ls": {0, 1}, "info": {1, 1}, "mkdir": {1, 1}, "search": {1, 1}, "rename": {2, 2}, "cp": {2, -1}, "mv": {2, -1}, "rm": {1, -1}, "upload": {1, -1}, "download": {1, -1}, "trash": {0, -1}}
+	limits := map[string][2]int{"login": {}, "logout": {}, "status": {}, "quota": {}, "ls": {0, 1}, "info": {1, 1}, "link": {1, 1}, "mkdir": {1, 1}, "search": {1, 1}, "rename": {2, 2}, "cp": {2, -1}, "mv": {2, -1}, "rm": {1, -1}, "upload": {1, -1}, "download": {1, -1}, "trash": {0, -1}}
 	lim, ok := limits[cmd]
-	if cmd == "e2ee" {
-		lim, ok = [2]int{3, 3}, true
-	}
 	if !ok || n < lim[0] || lim[1] >= 0 && n > lim[1] || n != 1 && (o.name != "" || o.output != "") {
 		return nil, fail("命令或参数数量错误，请查看 --help")
 	}
@@ -167,7 +164,27 @@ func (b *app) resolve(spec string, parents bool) (*drive.File, error) {
 		if !numeric.MatchString(id) || parents {
 			return nil, fail("无效 ID")
 		}
-		return b.c.Get(b.ctx, id)
+		f, err := b.c.Get(b.ctx, id)
+		if !errors.Is(err, drive.ErrNotFound) {
+			return f, err
+		}
+		// The file detail endpoint rejects folder IDs. Resolve a folder's path
+		// separately and verify its ID before any subsequent mutation.
+		dir, dirErr := b.c.DirPath(b.ctx, id)
+		if dirErr != nil {
+			return nil, dirErr
+		}
+		if dir == "" {
+			return nil, err
+		}
+		f, dirErr = b.resolve("/"+strings.Trim(dir, "/"), false)
+		if dirErr != nil {
+			return nil, dirErr
+		}
+		if !f.IsDir() || f.ID != id {
+			return nil, fail("目录路径已变化，请刷新后重试")
+		}
+		return f, nil
 	}
 	if spec == "" {
 		return nil, fail("远程路径不能为空")
@@ -260,6 +277,8 @@ send:
 func (b *app) dispatch(cmd string, a []string) error {
 	ctx, c := b.ctx, b.c
 	switch cmd {
+	case "link":
+		return b.downloadLink(a[0])
 	case "status", "quota":
 		q, e := c.Quota(ctx)
 		if e != nil {
@@ -293,10 +312,7 @@ func (b *app) dispatch(cmd string, a []string) error {
 			return b.markEncryption(files, b.rows[len(b.rows)-len(files):])
 		}
 		return nil
-	case "info", "e2ee":
-		if cmd == "e2ee" {
-			a = a[1:]
-		}
+	case "info":
 		var encrypted bool
 		probe := *b
 		probe.ctx = context.WithValue(ctx, detailCheck{}, func(v bool) { encrypted = v })
@@ -308,16 +324,6 @@ func (b *app) dispatch(cmd string, a []string) error {
 			if _, e = c.Get(probe.ctx, f.ID); e != nil {
 				return e
 			}
-		}
-		if cmd == "e2ee" {
-			if f.IsDir() || !encrypted {
-				return problem{Stage: "e2ee/verify", Reason: "missing_encrypt_info", Message: "未检测到文件加密信息"}
-			}
-			if e = verifyLocal(ctx, a[1], f); e != nil {
-				return e
-			}
-			b.rows = append(b.rows, result{"action": "e2ee_verify", "size": f.Size, "has_encrypt_info": true, "sha1_match": true})
-			return nil
 		}
 		b.add(f)
 		if !f.IsDir() {

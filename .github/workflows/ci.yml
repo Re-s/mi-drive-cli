@@ -1,0 +1,48 @@
+name: Offline checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: go test -race ./...
+        working-directory: third_party/xiaomi-drive-go
+      - run: go vet ./...
+        working-directory: third_party/xiaomi-drive-go
+      - run: go build -o bin/mi-drive-cli-dev ./cmd/mi-drive-cli
+      - run: bin/mi-drive-cli-dev --help
+      - run: bin/mi-drive-cli-dev --demo ls / --json
+      - run: python3 tests/shell_tab_pty.py bin/mi-drive-cli-dev
+      # Live account tests are deliberately never run in CI.
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+      - run: sh packaging/build-cli.sh
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi-drive-cli-linux-${{ matrix.arch }}
+          path: |
+            bin/mi-drive-cli-linux-${{ matrix.arch }}
+            mi-drive-cli_*_${{ matrix.arch }}.deb

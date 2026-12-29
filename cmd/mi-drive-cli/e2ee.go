@@ -55,7 +55,7 @@ func verifyLocal(ctx context.Context, path string, f *drive.File) error {
 	return nil
 }
 
-const webHint = "单文件可尝试添加 --web，或运行 mi-drive-cli e2ee open 手动操作。"
+const webHint = " E2EE 与网页传输入口暂时停用，请使用小米官方客户端。"
 
 // Keep browser authorization separate from the SDK session.
 func webE2EE(ctx context.Context, args []string, demo bool) ([]result, error) {

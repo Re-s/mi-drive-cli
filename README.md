@@ -1,35 +1,98 @@
 # 小米云盘 Linux 客户端（非官方）
 
-## Go 命令行版 2.1.3
+## Go 命令行版：2.3.0-dev 本地迭代
 
-Linux amd64 静态可执行文件位于 `bin/mi-drive-cli`。直接运行，或用 `sudo apt install ./mi-drive-cli_2.1.3-1_amd64.deb` 安装为 `mi-drive-cli`。需要系统 CA 证书。与旧版桌面程序可同时安装。
+当前源码增加交互模式、临时下载直链及分命令帮助；E2EE/实验性网页传输入口暂时停用。系统此前安装的 2.1.3 不会随源码编辑自动升级。开发构建：
+
+```sh
+go build -o bin/mi-drive-cli-dev ./cmd/mi-drive-cli
+./bin/mi-drive-cli-dev --help
+./bin/mi-drive-cli-dev help upload
+```
+
+需要 Go 1.24+、系统 CA 证书。已初始化本地 Git，当前不创建 GitHub 仓库、不推送。认证文件、浏览器配置、日志、临时链接及构建产物不得提交。功能与测试边界见[验收矩阵](docs/acceptance.md)。
+
+### AMD64 / ARM64 构建
+
+```sh
+ARCH=amd64 sh packaging/build-cli.sh
+ARCH=arm64 sh packaging/build-cli.sh
+```
+
+分别生成 `bin/mi-drive-cli-linux-amd64`、`bin/mi-drive-cli-linux-arm64` 及相应架构的 `mi-drive-cli_版本_架构.deb`。构建脚本先在宿主机原生运行测试，再交叉编译，不尝试执行 ARM64 测试二进制。需要 Go 1.24+ 和 dpkg。ARM64 尚未在真实设备运行。
+
+### 文件系统挂载（实验性可写）
+
+```sh
+mkdir -p ~/mnt/mi-drive
+mi-drive-cli mount /tmp ~/mnt/mi-drive --read-only  # 建议先只读检查
+mi-drive-cli mount /tmp ~/mnt/mi-drive             # 卸载后可改为可写
+# 在另一个终端卸载：
+fusermount3 -u ~/mnt/mi-drive
+```
+
+Linux FUSE，前台运行，需要 fuse3 和 `/dev/fuse`，不要 sudo 启动 CLI。首次打开完整缓存文件；关闭/`fsync` 时上传整文件，失败保留本地恢复副本；删除进入云端回收站。默认每次挂载缓存预算 10 GiB，可通过 `--cache-dir`、`--cache-max-size 字节数` 调整。
+
+**并非完整 POSIX 文件系统**：拒绝改名覆盖已有目标，不支持空文件持久化、加密内容、权限设置、锁或数据库；不保证跨设备并发安全。真实内核 FUSE 已用模拟云盘验收，但真实云盘写回挂载尚未验收。使用前请阅读[挂载语义、限制及恢复步骤](docs/mount.md)。
+
+### 交互工作模式
+
+```sh
+./bin/mi-drive-cli-dev shell
+# 以下在交互提示符中输入：
+# cd /tmp
+# pwd
+# ls
+# upload './example file.zip'       默认上传到 /tmp
+# download example.zip -o ./out.zip
+# link example.zip
+# cd ..
+# cd -
+# lcd /home/me/Downloads
+# lpwd
+# help
+# exit
+```
+
+支持引号和反斜杠分词、`cd`/`pwd`、`cd -`、`lcd`/`lpwd`、相对路径及现有文件命令。远程路径相对当前云盘目录，本地路径相对 `lcd` 目录；单次 CLI 命令仍从云盘根目录解析。`search` 是全盘搜索。错误后继续接受下一条命令，Ctrl-D/exit 退出，Ctrl-C 取消操作并退出。
+
+终端支持 **Tab 自动补全**命令名、选项、云盘和本地路径，以及方向键移动光标、退格编辑。多个候选时继续按 Tab 查看/选择。`cd`/`lcd` 仅补全目录，`upload` 补全本地路径，`--to` 补全云盘目录；`download -o/-O` 补全本地目标。支持中文、空格及未闭合引号，目录补全后保留 `/` 便于继续输入。云盘补全只读列目录，最多等待 4 秒；离线或权限错误不显示候选、不执行命令。管道输入沿用逐行读取，不启用终端补全。
+
+这不是完整 Bash：不执行系统命令，不支持管道、重定向、变量或通配符展开，也不保存命令历史。登录/退出登录请先退出交互模式。顶层 `shell --json` 拒绝；可在交互模式的单条文件命令加 `--json`，但整个交互输出流不是 JSONL。
+
+### 文件大小显示
+
+默认文本输出自动使用 `B / KB / MB / GB / TB`（1000 进制），例如 `6.42 GB`；文件列表、详情、配额和传输进度使用同一显示模式。JSON 的大小字段始终为原始字节数。
+
+```sh
+mi-drive-cli ls / --size-mode human  # 默认，KB/MB/GB
+mi-drive-cli ls / --size-mode bytes  # 精确字节数，如 6416579261 B
+mi-drive-cli quota --size-mode iec   # 1024 进制，KiB/MiB/GiB
+mi-drive-cli shell --size-mode iec   # 设置本次 shell 的初始模式
+```
+
+shell 中输入 `size` 查看当前模式，`size human`、`size bytes`、`size iec` 切换。设置只在当前会话有效，不写入配置；单条命令的 `--size-mode` 可临时覆盖，不改变会话模式。命令和模式值均支持 Tab 补全。
+
+### 临时下载直链
+
+```sh
+./bin/mi-drive-cli-dev link /tmp/example.zip
+./bin/mi-drive-cli-dev link id:123456 --json
+```
+
+文本模式在 stdout 只输出签名 HTTPS 地址，提醒写到 stderr；JSON 的 `expires_at` 来自服务端，未知时为 `null`，不保证固定 24 小时有效。命令本身不下载内容；目录和检测到加密信息的文件拒绝返回直链。真实隔离样本已验证不带 Cookie 访问及 Range 请求成功，但不同节点、有效期和绑定条件仍以服务端响应为准。
+
+**拿到直链即可访问文件，请当作临时凭据保管，不要提交 Git、贴日志或公开分享。** 返回地址不进入 CLI 调试日志。直链失效后重新获取。
 
 ### 个人云盘传输限制
 
-源码构建版原生上传、下载会在 stderr 显示进度、已传大小、平均速度及预计剩余时间。终端内原地刷新，重定向时最多每秒输出一行；`--json` 模式关闭进度。上传进度按 SDK 已确认的分块更新，传输结束且校验通过后显示“完成（已校验）”。实验性网页模式不提供字节进度。
+原生上传、下载会在 stderr 显示进度、已传大小、平均速度及预计剩余时间。终端内原地刷新，重定向时最多每秒输出一行；`--json` 模式关闭进度。上传进度按 SDK 已确认的分块更新。大小和可用摘要均校验后才发布下载文件；云端缺失 SHA-1 时明确显示“仅大小已校验”，JSON 中分别给出 `size_verified`、`sha1_verified`。
 
 [小米云盘 FAQ 第 7 条](https://i.mi.com/guide/zh-CN/faq/drive)写明单个文件需小于 4GB，但官方网页已接受更大的文件，无法据此确定统一上限。2.1.3 按网页规则选择 4/8/16 MiB 上传块，并为至少 4 GiB 的文件增加每块 `merkleSha1`。6,416,579,261 字节 ZIP 的诊断创建请求已成功，完整 CLI 上传与下载回读验证状态见 [大文件修复记录](docs/large-file-upload.md)。此修改不支持 E2EE，也不保证所有账号或任意大小均可上传。
 
-开启高级数据保护时，原生 Go 模式可识别加密信息，尚未支持加密上传、解密下载。`--web` 仅通过了模拟页面测试，真实加密文件传输尚未验证。参见[原生兼容性调查](docs/e2ee-compatibility.md)。
+### E2EE 暂时停用
 
-源码构建版可运行 `./bin/mi-drive-cli e2ee verify tmp/example.iso ./example.iso`。该命令只读查询云端加密标记、大小和 SHA-1，流式读取本地文件进行比对。支持 `--json`。匹配仅说明本地文件与云端元数据一致，无法验证密文完整性或可解密性。已发布的 2.1.1 deb 不含此命令。
-
-### 实验性单文件网页传输
-
-`--web` 默认使用无头浏览器。首次登录或需要设备确认时，加 `--show-browser` 在图形桌面完成授权。CLI 和独立网页需要分别登录。优先使用专用 Chromium，未安装时尝试系统 Edge/Chromium/Chrome。专用浏览器单独安装，未打包到 deb 中：
-
-```sh
-python3 -m venv ~/.local/share/mi-drive-cli/web-venv
-~/.local/share/mi-drive-cli/web-venv/bin/python -m pip install playwright==1.66.1
-PLAYWRIGHT_BROWSERS_PATH=0 ~/.local/share/mi-drive-cli/web-venv/bin/python -m playwright install --no-shell chromium
-mi-drive-cli download tmp/example.jpg --web --show-browser -o first.jpg
-mi-drive-cli download tmp/example.jpg --web -o example.jpg
-mi-drive-cli upload example.txt --web --to tmp
-```
-
-首次使用请在 5 分钟内在独立浏览器窗口中登录同一账号，进入云盘根目录，按官网提示授权。浏览器使用配置目录下的 `web-profile` 保存状态，CLI `logout` 只退出 SDK；请在网页单独退出浏览器账号。上传前核对网页账号和目录，在终端输入 `yes`。上传后通过 SDK 查看目录，只有大小和 SHA-1 均匹配才报告成功；超时请先检查云端。下载使用临时空间，校验通过后才写入目标。暂不支持目录、ID、改名或批量操作。依赖简体中文网页控件，网页调整、长列表未渲染或大文件限制可能导致失败。网页模式不会复用日常浏览器配置。
-
-`mi-drive-cli e2ee status` 显示本机功能及是否找到 `xdg-open`。网页授权状态需在浏览器中确认，JSON 中 `browser_authorized` 为 `null`。`mi-drive-cli e2ee open` 通过 `xdg-open` 请求默认浏览器打开 https://i.mi.com/drive 。请在网页完成授权和文件选择、上传或下载。没有图形桌面时可在其他设备手动打开网址。两条命令均无需 CLI 登录。CLI 不读取浏览器凭据、验证码或备份密钥，也不向网页传递文件路径。
+`e2ee status/open/verify`、`--web` 与 `--show-browser` 入口在执行前返回 `feature_disabled`；不会打开浏览器或更改账号保护设置。保留加密标记检测和下载/直链拦截。加密文件请使用官方客户端；未实现原生加解密。历史调查文档 [E2EE 兼容性](docs/e2ee-compatibility.md) 仅作历史参考，不代表当前开放功能。
 
 `ls` 默认查询每个文件的详情（最多 4 个并发，不下载文件内容），在文件名后标记 `[已加密]` 或 `[加密状态未知]`。`ls --json` 的 `has_encrypt_info` 分别用 `true`、`false`、`null` 表示有加密信息、未检测到加密信息、查询失败。文件夹和 `ls --fast` 跳过检查，不返回该字段。
 
@@ -54,6 +117,12 @@ mi-drive-cli upload example.txt --web --to tmp
 当前 CLI 不支持端到端加密上传或解密。若 `files/create` 返回 11010 且明确要求加密信息，JSON 返回 `failure.reason=e2ee_required`。`info --json` 的 `has_encrypt_info` 表示详情是否带有非空的加密信息。检测到加密信息时下载会在请求存储地址前停止，返回 `e2ee_unsupported`，请使用支持该功能的官方客户端。普通文件下载校验分别报告 `size_mismatch` 和 `sha1_mismatch`。
 
 源码位于 `cmd/mi-drive-cli/`，协议层基于 [xiaomi-drive-go v0.1.0](https://github.com/Guyuepp/xiaomi-drive-go)，通过 `go.mod` 的本地替换使用 `third_party/xiaomi-drive-go/` 中的大文件兼容修复，保留原许可证。构建需要 Go 1.24+ 和 dpkg：`sh packaging/build-cli.sh`；分别测试 CLI 和 SDK：`go test ./...` 与 `(cd third_party/xiaomi-drive-go && go test ./...)`。打包会运行两套测试。默认测试使用模拟服务，不会向真实云盘写入数据。
+
+真实验收需显式运行（会创建隔离测试目录，删除/清理仅针对本次创建的对象；需要已登录）：
+
+```sh
+MI_DRIVE_LIVE_TEST=1 python3 tests/live_cli_smoke.py ./bin/mi-drive-cli-dev
+```
 
 ## 旧版 Python / GTK 桌面客户端 1.2.0
 

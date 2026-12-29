@@ -13,13 +13,18 @@ type transferProgress struct {
 	mu               sync.Mutex
 	out              io.Writer
 	label            string
+	successDetail    string
+	sizeMode         string
 	total, current   int64
 	start, last      time.Time
 	terminal, closed bool
 }
 
-func newProgress(label, name string, total int64, jsonMode bool) *transferProgress {
+func newProgress(label, name string, total int64, jsonMode bool, mode ...string) *transferProgress {
 	p := &transferProgress{label: fmt.Sprintf("%s %q", label, name), total: total, start: time.Now()}
+	if len(mode) > 0 {
+		p.sizeMode = mode[0]
+	}
 	if !jsonMode {
 		p.out = os.Stderr
 		st, err := os.Stderr.Stat()
@@ -69,7 +74,7 @@ func (p *transferProgress) render(status string) {
 			suffix = ""
 		}
 	}
-	fmt.Fprintf(p.out, "%s%s  %5.1f%%  %s / %s  %s/s  剩余 %s%s%s", prefix, p.label, percent, byteSize(float64(n)), byteSize(float64(p.total)), byteSize(speed), eta, status, suffix)
+	fmt.Fprintf(p.out, "%s%s  %5.1f%%  %s / %s  %s/s  剩余 %s%s%s", prefix, p.label, percent, formatSize(float64(n), p.sizeMode), formatSize(float64(p.total), p.sizeMode), formatSize(speed, p.sizeMode), eta, status, suffix)
 	p.last = time.Now()
 }
 
@@ -86,19 +91,13 @@ func (p *transferProgress) Finish(ok bool) {
 	status := "  失败或已取消"
 	if ok {
 		p.current = p.total
-		status = "  完成（已校验）"
+		detail := p.successDetail
+		if detail == "" {
+			detail = "已校验"
+		}
+		status = "  完成（" + detail + "）"
 	}
 	p.render(status)
-}
-
-func byteSize(n float64) string {
-	units := []string{"B", "KiB", "MiB", "GiB", "TiB"}
-	i := 0
-	for n >= 1024 && i < len(units)-1 {
-		n /= 1024
-		i++
-	}
-	return fmt.Sprintf("%.1f %s", n, units[i])
 }
 
 type progressReader struct {

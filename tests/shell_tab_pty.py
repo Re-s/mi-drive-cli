@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Linux PTY smoke test for Tab completion; offline demo only, no credentials."""
+import errno
+import fcntl
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import signal
+import sys
+import struct
+import termios
+import tempfile
+import time
+
+
+def main():
+    binary = str(Path(sys.argv[1]).resolve())
+    with tempfile.TemporaryDirectory(prefix="mi-drive-tab-") as temp:
+        folder = Path(temp) / "local space"
+        folder.mkdir()
+        pid, fd = pty.fork()
+        if pid == 0:
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+            os.execv(binary, [binary, "--demo", "--config-dir", temp, "shell"])
+        pending = b""
+
+        def read_until(marker):
+            nonlocal pending
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", pending.decode("utf-8", "replace"))
+                if marker in text:
+                    pending = b""
+                    return text
+                ready, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
+                if ready:
+                    try:
+                        chunk = os.read(fd, 65536)
+                    except OSError as exc:
+                        if exc.errno == errno.EIO:
+                            break
+                        raise
+                    if not chunk:
+                        break
+                    pending += chunk
+            raise AssertionError(f"terminal did not produce {marker!r}")
+
+        try:
+            read_until('mi-drive:"/"> ')
+            os.write(fd, b"hel\t\r")
+            read_until("Tab")
+            os.write(fd, "cd 工\t\r".encode())
+            read_until('mi-drive:"/工作文档"> ')
+            os.write(fd, "info 示\t--json\r".encode())
+            read_until('"ok":true')
+            os.write(fd, ("lcd " + str(Path(temp) / "loc") + "\t\r").encode())
+            read_until('mi-drive:"/工作文档"> ')
+            os.write(fd, b"lpwd\r")
+            read_until(str(folder))
+            os.write(fd, b"exit\r")
+            _, status = os.waitpid(pid, 0)
+            pid = None
+            assert os.waitstatus_to_exitcode(status) == 0
+            print("PASS: PTY command/remote Chinese/local spaces completion and exit (offline)")
+        finally:
+            os.close(fd)
+            if pid is not None:
+                os.kill(pid, signal.SIGTERM)
+                os.waitpid(pid, 0)
+
+
+if __name__ == "__main__":
+    main()

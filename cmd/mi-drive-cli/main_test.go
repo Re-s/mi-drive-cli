@@ -59,10 +59,10 @@ func TestWebE2EE(t *testing.T) {
 		return execute(context.Background(), options{dir: dir, demo: demo}, append([]string{"e2ee"}, args...), log.New(io.Discard, "", 0))
 	}
 	rows, e := run(false, "status")
-	if e != nil || rows[0]["launcher_available"] != false || rows[0]["browser_authorized"] != nil {
+	if e == nil || explain(e).Reason != "feature_disabled" || len(rows) != 0 {
 		t.Fatal(rows, e)
 	}
-	if _, e = run(false, "open"); e == nil || explain(e).Reason != "browser_open_failed" {
+	if _, e = run(false, "open"); e == nil || explain(e).Reason != "feature_disabled" {
 		t.Fatal(e)
 	}
 	launcher := filepath.Join(dir, "xdg-open")
@@ -81,11 +81,11 @@ echo ok > "$0.called"
 	if _, e = os.Stat(launcher + ".called"); !os.IsNotExist(e) {
 		t.Fatal("unexpected launch")
 	}
-	if rows, e = run(false, "open"); e != nil || rows[0]["action"] != "e2ee_open" {
+	if rows, e = run(false, "open"); e == nil || explain(e).Reason != "feature_disabled" {
 		t.Fatal(rows, e)
 	}
-	if _, e = os.Stat(launcher + ".called"); e != nil {
-		t.Fatal(e)
+	if _, e = os.Stat(launcher + ".called"); !os.IsNotExist(e) {
+		t.Fatal("disabled feature launched browser", e)
 	}
 }
 
@@ -198,6 +198,34 @@ func TestOptions(t *testing.T) {
 		t.Fatal("accepted wrong flag")
 	}
 }
+
+func TestFolderIDResolution(t *testing.T) {
+	for _, actualID := range []string{"42", "43"} {
+		t.Run(actualID, func(t *testing.T) {
+			use(t, mockHTTP(func(r *http.Request) *http.Response {
+				switch r.URL.Path {
+				case "/drive/v2/user/files/42":
+					return response(result{"code": 11002})
+				case "/drive/v2/user/records/dir/get":
+					return response(result{"code": 0, "data": result{"path": "fixture"}})
+				default:
+					return response(result{"code": 0, "data": result{"records": []result{{"id": actualID, "name": "fixture", "type": "folder"}}}})
+				}
+			}))
+			c := drive.NewClient(drive.WithStore(store{offline: true}))
+			defer c.Close()
+			b := app{ctx: context.Background(), c: c, l: log.New(io.Discard, "", 0)}
+			f, err := b.resolve("id:42", false)
+			if actualID == "42" {
+				if err != nil || f.ID != "42" || !f.IsDir() {
+					t.Fatal(f, err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted path resolving to different ID")
+			}
+		})
+	}
+}
 func TestUpload(t *testing.T) {
 	for _, reject := range []bool{true, false} {
 		t.Run(fmt.Sprint(reject), func(t *testing.T) {
@@ -289,6 +317,9 @@ func TestEncryptedDownload(t *testing.T) {
 				}
 			} else if e != nil || calls != 1 {
 				t.Fatal(e, calls)
+			}
+			if !encrypted && (len(b.rows) != 1 || b.rows[0]["size_verified"] != true || b.rows[0]["sha1_verified"] != false) {
+				t.Fatal("download without server SHA-1 must report size-only verification", b.rows)
 			}
 			if strings.Contains(buf.String(), "private") {
 				t.Fatal("metadata leaked")

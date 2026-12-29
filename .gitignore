@@ -15,6 +15,7 @@ web-profile/
 
 # Build products and local caches
 /bin/
+/mount-cache/
 *.deb
 *.zip
 *.tar

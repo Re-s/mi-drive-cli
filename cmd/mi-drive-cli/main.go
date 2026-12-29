@@ -21,23 +21,58 @@ import (
 	flag "github.com/spf13/pflag"
 )
 
-const cliVersion = "2.1.3"
+const cliVersion = "2.3.0-dev.1"
 
 const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
-  --web 默认无头运行；首次登录或授权请同时加 --show-browser
-  upload 文件 --web [--to /目录] | download 文件路径 --web [-o 输出路径]（实验性，浏览器操作）
-  e2ee status（查看本机支持情况） | e2ee open（在默认浏览器打开小米云盘）
-  e2ee verify 云端路径 本地文件（比对加密文件元数据，不下载）
-  login | status | logout | quota
-  ls [目录] [--fast 跳过加密检查] | info 路径 | search 关键词 | mkdir [-p] 路径
+用法：mi-drive-cli [通用选项] 命令 [参数] [命令选项]
+
+开始使用
+  login / status / logout   扫码登录、在线验证、仅清除本地 CLI 凭据
+  shell                     交互模式：cd、pwd、相对路径、help、exit
+  help [命令]               查看单个命令的默认行为和限制，也可 命令 --help
+  version / --version       显示版本
+
+浏览与空间
+  ls [目录] [--fast]        列出全部分页；--fast 跳过文件加密标记检查
+  info 路径                 文件/目录详情；支持 id:数字
+  search 关键词             全盘搜索（不局限于交互模式当前目录）
+  quota                     空间用量
+
+传输与链接
   upload [-r] 本地路径... [--to /目录] [--name 文件名]
-  download 远程路径... [-O 本地目录 | -o 输出路径] [--overwrite]
-  rename 路径 新名称 | mv 路径... 目录 | cp 路径... 目录 | rm 路径...
-  trash [list | restore ID... | purge ID... --yes]
-远程路径从根目录开始，也可用 id:数字。ls 和 search 自动翻页。
-通用选项：--json  --config-dir 目录  -d/--debug  --log-file 文件  --demo (离线只读)`
+  download 远程路径... [-O 本地目录 | -o 本地文件] [--overwrite]
+  link 远程文件             输出临时 HTTPS 下载直链；请勿公开或写入日志
+
+文件管理（真实修改云端，批量遇错停止且不回滚）
+  mkdir [-p] 目录           创建目录；-p 补齐父目录
+  rename 路径 新名称        改名，不跨目录
+  mv 路径... 目录 / cp 路径... 目录
+  rm 路径...                移入最近删除
+  mount 远程目录 本地空目录   实验性 FUSE 可写挂载（--read-only 可只读）
+  trash [list] / trash restore ID... / trash purge ID... --yes
+
+路径与安全
+  单次命令的远程路径从根目录解析；shell 中相对当前云盘目录。
+  上传默认到根目录（shell 中为当前云盘目录）；下载默认到本地当前目录。
+  不执行本地 Bash，不支持管道/通配符展开。永久删除必须 --yes。
+  E2EE 与实验性 --web 入口暂时停用，不修改账号保护设置；加密文件拒绝传输。
+
+通用选项
+  --json                    结构化结果（shell 顶层除外）
+  --size-mode human|bytes|iec 文件大小显示，默认 human（KB/MB/GB，1000 进制）
+  --config-dir 目录         登录配置目录，默认 ~/.config/mi-drive-cli
+  -d, --debug / --log-file 文件   调试日志；不记录凭据和直链
+  --demo                    离线只读演示（ls/info/search/quota/status/trash list）
+
+示例：mi-drive-cli shell
+      mi-drive-cli upload ./example.zip --to /tmp
+      mi-drive-cli help download`
 
 type options struct {
+	readOnly                                              bool
+	cacheDir                                              string
+	cacheMax                                              int64
+	sizeMode                                              string
 	showBrowser                                           bool
 	web                                                   bool
 	fast                                                  bool
@@ -49,6 +84,10 @@ func parse(argv []string) (o options, a []string, err error) {
 	base, _ := os.UserConfigDir()
 	f := flag.NewFlagSet("mi-drive-cli", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	f.BoolVar(&o.readOnly, "read-only", false, "")
+	f.StringVar(&o.cacheDir, "cache-dir", "", "")
+	f.Int64Var(&o.cacheMax, "cache-max-size", 10<<30, "")
+	f.StringVar(&o.sizeMode, "size-mode", "human", "")
 	f.BoolVar(&o.json, "json", false, "")
 	f.BoolVar(&o.fast, "fast", false, "")
 	f.BoolVar(&o.web, "web", false, "")
@@ -71,8 +110,16 @@ func parse(argv []string) (o options, a []string, err error) {
 		return
 	}
 	a = f.Args()
+	if !validSizeMode(o.sizeMode) {
+		err = errors.New("--size-mode 只支持 human、bytes 或 iec")
+		return
+	}
 	if *help || len(a) == 0 {
-		a = []string{"help"}
+		if *help && len(a) > 0 {
+			a = []string{"help", a[0]}
+		} else {
+			a = []string{"help"}
+		}
 	}
 	if *ver {
 		a = []string{"version"}
@@ -86,7 +133,7 @@ func parse(argv []string) (o options, a []string, err error) {
 	if o.web && (len(a) != 2 || (a[0] != "upload" && a[0] != "download") || o.recursive || o.name != "" || o.demo) {
 		err = errors.New("--web 仅支持单文件")
 	}
-	allowed := map[string]string{"fast": "ls", "recursive": "upload", "to": "upload", "name": "upload", "parents": "mkdir", "overwrite": "download", "output": "download", "dest-dir": "download", "yes": "trash"}
+	allowed := map[string]string{"fast": "ls", "recursive": "upload", "to": "upload", "name": "upload", "parents": "mkdir", "overwrite": "download", "output": "download", "dest-dir": "download", "yes": "trash", "read-only": "mount", "cache-dir": "mount", "cache-max-size": "mount"}
 	f.Visit(func(v *flag.Flag) {
 		if cmd := allowed[v.Name]; cmd != "" && cmd != a[0] {
 			err = errors.New("选项与命令不匹配")
@@ -94,6 +141,9 @@ func parse(argv []string) (o options, a []string, err error) {
 	})
 	if f.Changed("output") && f.Changed("dest-dir") || o.dir == "" || o.to == "" {
 		err = errors.New("参数冲突或为空")
+	}
+	if o.cacheMax <= 0 || (f.Changed("cache-dir") && o.cacheDir == "") {
+		err = errors.New("缓存目录不能为空，缓存上限必须大于零")
 	}
 	return
 }
@@ -274,7 +324,12 @@ func run() (rc int) {
 	}
 	switch a[0] {
 	case "help":
-		fmt.Println(usage)
+		text, err := commandHelp(a[1:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		fmt.Println(text)
 		return 0
 	case "version":
 		fmt.Println("mi-drive-cli " + cliVersion)
@@ -306,6 +361,27 @@ func run() (rc int) {
 		transport = clientTransport
 	}
 	http.DefaultTransport = trace{transport, l}
+	if a[0] == "mount" {
+		if err := runMount(ctx, o, a[1:], l); err != nil {
+			fmt.Fprintln(os.Stderr, "挂载错误：", explain(err).Message)
+			return 1
+		}
+		return 0
+	}
+	if a[0] == "shell" {
+		if len(a) != 1 || o.json || o.web || o.showBrowser {
+			fmt.Fprintln(os.Stderr, "shell 不接受参数、--json 或 --web")
+			return 2
+		}
+		if err := runShell(ctx, o, l, os.Stdin, os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "交互模式结束：", explain(err).Message)
+			if ctx.Err() != nil {
+				return 130
+			}
+			return 1
+		}
+		return 0
+	}
 	rows, e := execute(ctx, o, a, l)
 	if ctx.Err() != nil {
 		e = ctx.Err()
@@ -329,7 +405,10 @@ func run() (rc int) {
 		}
 	} else {
 		for _, row := range rows {
-			if row["name"] != nil {
+			if row["action"] == "link" {
+				fmt.Println(row["url"])
+				fmt.Fprintln(os.Stderr, "临时直链具有文件访问权限，请勿公开；有效期以服务端为准。")
+			} else if row["name"] != nil {
 				label := ""
 				if v, checked := row["has_encrypt_info"]; a[0] == "ls" && checked {
 					if v == true {
@@ -338,12 +417,12 @@ func run() (rc int) {
 						label = "  [加密状态未知]"
 					}
 				}
-				fmt.Printf("%v\t%v\t%v\t%q%s\n", row["id"], row["type"], row["size"], row["name"], label)
+				fmt.Printf("%v\t%v\t%v\t%q%s\n", row["id"], row["type"], displaySize(row["size"], o.sizeMode), row["name"], label)
 				if a[0] == "info" && row["has_encrypt_info"] == true {
 					fmt.Println("检测到加密信息，当前 CLI 不支持解密。" + webHint)
 				}
 			} else if row["total"] != nil {
-				fmt.Printf("已登录  已用 %v B  总量 %v B  可用 %v B\n", row["used"], row["total"], row["free"])
+				fmt.Printf("已登录  已用 %s  总量 %s  可用 %s\n", displaySize(row["used"], o.sizeMode), displaySize(row["total"], o.sizeMode), displaySize(row["free"], o.sizeMode))
 			} else if row["action"] == "e2ee_verify" {
 				fmt.Printf("检测到加密信息，本地大小（%v 字节）及 SHA-1 与云端记录一致。未下载或解密。\n", row["size"])
 			} else if row["action"] == "e2ee_status" {

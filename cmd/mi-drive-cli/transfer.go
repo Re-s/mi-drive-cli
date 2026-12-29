@@ -130,7 +130,7 @@ func (b *app) upload(src, parent, name string) error {
 	defer in.Close()
 	splitSize := drive.UploadBlockSize(st.Size())
 	b.l.Printf("upload size=%d blocks=%d split_size=%d", st.Size(), 1+(st.Size()-1)/splitSize, splitSize)
-	p := newProgress("上传", name, st.Size(), b.o.json)
+	p := newProgress("上传", name, st.Size(), b.o.json, b.o.sizeMode)
 	defer p.Finish(false)
 	f, e := b.c.UploadReaderAt(b.ctx, parent, name, in, st.Size(), drive.UploadOptions{ModTime: st.ModTime(), Progress: func(n int64) { b.l.Printf("upload bytes=%d", n); p.Update(n) }})
 	if e != nil {
@@ -204,7 +204,10 @@ func (b *app) download(f *drive.File, dst string, seen map[string]bool) error {
 	}
 	defer in.Close()
 	b.l.Printf("download size=%d", f.Size)
-	p := newProgress("下载", f.Name, f.Size, b.o.json)
+	p := newProgress("下载", f.Name, f.Size, b.o.json, b.o.sizeMode)
+	if f.SHA1 == "" {
+		p.successDetail = "仅大小已校验；云端无 SHA-1"
+	}
 	defer p.Finish(false)
 	if e = saveFile(&progressReader{Reader: in, progress: p}, f, dst, b.o.overwrite); e != nil {
 		return e
@@ -213,6 +216,8 @@ func (b *app) download(f *drive.File, dst string, seen map[string]bool) error {
 	b.l.Printf("download verified sha1=%t", f.SHA1 != "")
 	b.add(f)
 	b.rows[len(b.rows)-1]["local"] = dst
+	b.rows[len(b.rows)-1]["size_verified"] = true
+	b.rows[len(b.rows)-1]["sha1_verified"] = f.SHA1 != ""
 	return nil
 }
 func saveFile(in io.Reader, f *drive.File, dst string, overwrite bool) error {
