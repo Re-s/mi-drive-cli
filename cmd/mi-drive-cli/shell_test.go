@@ -43,6 +43,10 @@ func TestShellPaths(t *testing.T) {
 	}{
 		{[]string{"ls", ".."}, "", false, []string{"ls", "/"}, ""},
 		{[]string{"tree", ".."}, "", false, []string{"tree", "/"}, ""},
+		{[]string{"quota", "."}, "", false, []string{"quota", "/docs"}, ""},
+		{[]string{"quota", "../备份"}, "", false, []string{"quota", "/备份"}, ""},
+		{[]string{"quota", "id:123"}, "", false, []string{"quota", "id:123"}, ""},
+		{[]string{"quota"}, "", false, []string{"quota"}, ""},
 		{[]string{"info", "id:123"}, "", false, []string{"info", "id:123"}, ""},
 		{[]string{"rename", "a", "b"}, "", false, []string{"rename", "/docs/a", "b"}, ""},
 		{[]string{"mv", "a", "../tmp"}, "", false, []string{"mv", "/docs/a", "/tmp"}, ""},

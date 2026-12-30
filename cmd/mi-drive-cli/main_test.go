@@ -227,8 +227,9 @@ func TestFolderIDResolution(t *testing.T) {
 	}
 }
 func TestUpload(t *testing.T) {
-	for _, reject := range []bool{true, false} {
-		t.Run(fmt.Sprint(reject), func(t *testing.T) {
+	for _, tc := range []struct{ reject, batch bool }{{true, false}, {false, false}, {true, true}, {false, true}} {
+		t.Run(fmt.Sprint(tc), func(t *testing.T) {
+			reject := tc.reject
 			dir := t.TempDir()
 			src := filepath.Join(dir, "sample.txt")
 			content := bytes.Repeat([]byte("x"), (4<<20)+11)
@@ -270,6 +271,9 @@ func TestUpload(t *testing.T) {
 			c := drive.NewClient(drive.WithStore(store{offline: true}))
 			defer c.Close()
 			b := app{ctx: context.Background(), c: c, l: log.New(io.Discard, "", 0)}
+			if tc.batch {
+				b.uploadBatch = newUploadBatchProgress(2, 2*int64(len(content)), map[string]int64{src: int64(len(content))}, options{json: true})
+			}
 			e := b.upload(src, parent, "")
 			if reject {
 				if e == nil {
@@ -281,6 +285,15 @@ func TestUpload(t *testing.T) {
 				}
 			} else if e != nil || !committed || blocks.Load() != 2 || len(b.rows) != 1 {
 				t.Fatal(e, blocks.Load(), committed)
+			}
+			if tc.batch {
+				want := int64(1)
+				if reject {
+					want = 0
+				}
+				if b.uploadBatch.done != want || b.uploadBatch.bytes != want*int64(len(content)) {
+					t.Fatal("incorrect batch completion", b.uploadBatch)
+				}
 			}
 			if strings.Contains(buf.String(), "private") {
 				t.Fatal("log leak")

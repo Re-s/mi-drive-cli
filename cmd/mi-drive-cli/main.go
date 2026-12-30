@@ -21,7 +21,7 @@ import (
 	flag "github.com/spf13/pflag"
 )
 
-const cliVersion = "2.3.0-dev.7"
+const cliVersion = "2.3.0-dev.11"
 
 const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
 用法：mi-drive-cli [通用选项] 命令 [参数] [命令选项]
@@ -38,10 +38,10 @@ const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
   lls [本地路径] [-a]       列出本地文件；-a 包含隐藏项，无需登录
   info 路径                 文件/目录详情；支持 id:数字
   search 关键词             全盘搜索（不局限于交互模式当前目录）
-  quota                     空间用量
+  quota [目录]              无参数查看账号容量；指定目录递归统计大小，shell 内 quota . 为当前目录
 
 传输与链接
-  upload [-r] 本地路径... [--to /目录] [--name 文件名]
+  upload [-r] [-j 1–8] 本地路径... [--to /目录] [--name 文件名]
   download 远程路径... [-O 本地目录 | -o 本地文件] [--overwrite]
   link 远程文件             输出临时 HTTPS 下载直链；请勿公开或写入日志
 
@@ -71,6 +71,7 @@ const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
       mi-drive-cli help download`
 
 type options struct {
+	uploadWorkers                                         int
 	localAll                                              bool
 	treeDepth                                             int
 	treeDirs                                              bool
@@ -90,6 +91,7 @@ func parse(argv []string) (o options, a []string, err error) {
 	f := flag.NewFlagSet("mi-drive-cli", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.BoolVarP(&o.localAll, "all", "a", false, "")
+	f.IntVarP(&o.uploadWorkers, "jobs", "j", 1, "")
 	f.IntVarP(&o.treeDepth, "level", "L", 3, "")
 	f.BoolVar(&o.treeDirs, "dirs-only", false, "")
 	f.BoolVar(&o.readOnly, "read-only", false, "")
@@ -133,6 +135,14 @@ func parse(argv []string) (o options, a []string, err error) {
 		a = []string{"version"}
 	}
 	if a[0] == "help" || a[0] == "version" {
+		return
+	}
+	if o.uploadWorkers < 1 || o.uploadWorkers > 8 {
+		err = errors.New("--jobs/-j 只支持 1–8")
+		return
+	}
+	if o.uploadWorkers != 1 && a[0] != "upload" {
+		err = errors.New("--jobs/-j 仅用于 upload")
 		return
 	}
 	if o.showBrowser && !o.web {
@@ -416,10 +426,12 @@ func run() (rc int) {
 		}
 	} else {
 		for _, row := range rows {
-			if printTreeRow(os.Stdout, row) || printLocalRow(os.Stdout, row, o.sizeMode) {
+			if printTreeRow(os.Stdout, row) || printLocalRow(os.Stdout, row, o.sizeMode) || printDirectoryQuota(os.Stdout, row, o.sizeMode) {
 				continue
 			}
-			if row["action"] == "link" {
+			if row["action"] == "status" {
+				printSessionStatus(os.Stdout, row)
+			} else if row["action"] == "link" {
 				fmt.Println(row["url"])
 				fmt.Fprintln(os.Stderr, "临时直链具有文件访问权限，请勿公开；有效期以服务端为准。")
 			} else if row["name"] != nil {
@@ -436,7 +448,7 @@ func run() (rc int) {
 					fmt.Println("检测到加密信息，当前 CLI 不支持解密。" + webHint)
 				}
 			} else if row["total"] != nil {
-				fmt.Printf("已登录  已用 %s  总量 %s  可用 %s\n", displaySize(row["used"], o.sizeMode), displaySize(row["total"], o.sizeMode), displaySize(row["free"], o.sizeMode))
+				fmt.Printf("已用 %s  总量 %s  可用 %s\n", displaySize(row["used"], o.sizeMode), displaySize(row["total"], o.sizeMode), displaySize(row["free"], o.sizeMode))
 			} else if row["action"] == "e2ee_verify" {
 				fmt.Printf("检测到加密信息，本地大小（%v 字节）及 SHA-1 与云端记录一致。未下载或解密。\n", row["size"])
 			} else if row["action"] == "e2ee_status" {

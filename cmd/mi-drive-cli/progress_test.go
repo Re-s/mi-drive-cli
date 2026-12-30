@@ -62,3 +62,35 @@ func TestProgressSizeModes(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentSpeedIgnoresEarlierFastTransfers(t *testing.T) {
+	now := time.Now()
+	p := &transferProgress{start: now.Add(-100 * time.Second), current: 3030,
+		samples: []progressSample{{now.Add(-100 * time.Second), 0}, {now.Add(-10 * time.Second), 3000}, {now.Add(-5 * time.Second), 3015}}}
+	if speed := p.recentSpeed(now); speed != 3 {
+		t.Fatalf("recent speed=%v, want 3 (not lifetime average)", speed)
+	}
+	p.current = 3030
+	if speed := p.recentSpeed(now.Add(6 * time.Second)); speed != 0 {
+		t.Fatalf("stalled speed=%v", speed)
+	}
+}
+
+func TestBatchShowsSeparateCurrentFileProgress(t *testing.T) {
+	var out bytes.Buffer
+	b := newUploadBatchProgress(2, 100, map[string]int64{"a": 80, "b": 20}, options{json: true})
+	b.bytes, b.done = 80, 1
+	b.p.current = 80
+	b.p.out = &out
+	update, _, err := b.beginFile("b", "b", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update(5)
+	b.p.Finish(false)
+	for _, want := range []string{"85.0%", "当前文件 \"b\" 25.0%", "近期速度", "失败或已取消"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q: %s", want, out.String())
+		}
+	}
+}

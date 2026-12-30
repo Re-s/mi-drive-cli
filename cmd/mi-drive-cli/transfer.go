@@ -50,14 +50,37 @@ func (b *app) transfer(cmd string, args []string) error {
 		return b.webTransfer(cmd, args[0])
 	}
 	if cmd == "upload" {
+		files, total, sizes, e := uploadTotals(b.ctx, args)
+		if e != nil {
+			return e
+		}
+		if files > 1 {
+			b.uploadBatch = newUploadBatchProgress(files, total, sizes, b.o)
+			defer func() {
+				b.uploadBatch.p.Finish(false)
+				b.uploadBatch = nil
+			}()
+		}
 		dir, e := b.folder(b.o.to)
 		if e != nil {
 			return e
 		}
-		for _, src := range args {
-			if e = b.upload(src, dir.ID, b.o.name); e != nil {
+		if b.o.uploadWorkers > 1 {
+			if e = b.parallelUpload(args, dir.ID); e != nil {
 				return e
 			}
+		} else {
+			for _, src := range args {
+				if e = b.upload(src, dir.ID, b.o.name); e != nil {
+					return e
+				}
+			}
+		}
+		if b.uploadBatch != nil {
+			if b.uploadBatch.done != files || b.uploadBatch.bytes != total {
+				return fail("本地上传文件列表或大小已变化，请核对已上传项目后重新执行")
+			}
+			b.uploadBatch.p.Finish(true)
 		}
 		return nil
 	}
@@ -98,6 +121,9 @@ func (b *app) upload(src, parent, name string) error {
 		return fail("上传名称无效")
 	}
 	if st.IsDir() {
+		if b.uploadFileOnly {
+			return fail("本地上传文件已变为目录，请重新执行")
+		}
 		if !b.o.recursive || b.o.name != "" {
 			return fail("上传目录需要 -r 且不能指定 --name")
 		}
@@ -123,6 +149,9 @@ func (b *app) upload(src, parent, name string) error {
 	if !st.Mode().IsRegular() || st.Size() == 0 {
 		return fail("仅支持非空普通文件，不跟随符号链接")
 	}
+	if b.uploadSubmit != nil {
+		return b.uploadSubmit(src, parent, name)
+	}
 	in, e := os.Open(src)
 	if e != nil {
 		return e
@@ -130,9 +159,20 @@ func (b *app) upload(src, parent, name string) error {
 	defer in.Close()
 	splitSize := drive.UploadBlockSize(st.Size())
 	b.l.Printf("upload size=%d blocks=%d split_size=%d", st.Size(), 1+(st.Size()-1)/splitSize, splitSize)
-	p := newProgress("上传", name, st.Size(), b.o.json, b.o.sizeMode)
-	defer p.Finish(false)
-	f, e := b.c.UploadReaderAt(b.ctx, parent, name, in, st.Size(), drive.UploadOptions{ModTime: st.ModTime(), Progress: func(n int64) { b.l.Printf("upload bytes=%d", n); p.Update(n) }})
+	var p *transferProgress
+	var update func(int64)
+	var complete func()
+	if b.uploadBatch != nil {
+		update, complete, e = b.uploadBatch.beginFile(src, name, st.Size())
+		if e != nil {
+			return e
+		}
+	} else {
+		p = newProgress("上传", name, st.Size(), b.o.json, b.o.sizeMode)
+		defer p.Finish(false)
+		update = p.Update
+	}
+	f, e := b.c.UploadReaderAt(b.ctx, parent, name, in, st.Size(), drive.UploadOptions{ModTime: st.ModTime(), Progress: func(n int64) { b.l.Printf("upload bytes=%d", n); update(n) }})
 	if e != nil {
 		return e
 	}
@@ -147,7 +187,11 @@ func (b *app) upload(src, parent, name string) error {
 		return fail("上传后 SHA-1 校验失败，请核对云端")
 	}
 	b.l.Print("upload verified")
-	p.Finish(true)
+	if b.uploadBatch != nil {
+		complete()
+	} else {
+		p.Finish(true)
+	}
 	b.add(f)
 	return nil
 }

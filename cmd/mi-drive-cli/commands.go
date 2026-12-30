@@ -53,11 +53,14 @@ func (s store) Save(c *drive.Credentials) error {
 }
 
 type app struct {
-	ctx  context.Context
-	c    *drive.Client
-	o    options
-	l    *log.Logger
-	rows []result
+	ctx            context.Context
+	c              *drive.Client
+	o              options
+	l              *log.Logger
+	rows           []result
+	uploadBatch    *uploadBatchProgress
+	uploadSubmit   func(string, string, string) error
+	uploadFileOnly bool
 }
 
 func (b *app) add(f *drive.File) {
@@ -69,7 +72,7 @@ func execute(ctx context.Context, o options, args []string, l *log.Logger) ([]re
 		return nil, problem{Stage: "features", Reason: "feature_disabled", Message: "E2EE 与实验性网页传输入口暂时停用；不会修改账号保护设置，请使用官方客户端处理加密文件。"}
 	}
 	n := len(a)
-	limits := map[string][2]int{"login": {}, "logout": {}, "status": {}, "quota": {}, "lls": {0, 1}, "tree": {0, 1}, "ls": {0, 1}, "info": {1, 1}, "link": {1, 1}, "mkdir": {1, 1}, "search": {1, 1}, "rename": {2, 2}, "cp": {2, -1}, "mv": {2, -1}, "rm": {1, -1}, "upload": {1, -1}, "download": {1, -1}, "trash": {0, -1}}
+	limits := map[string][2]int{"login": {}, "logout": {}, "status": {}, "quota": {0, 1}, "lls": {0, 1}, "tree": {0, 1}, "ls": {0, 1}, "info": {1, 1}, "link": {1, 1}, "mkdir": {1, 1}, "search": {1, 1}, "rename": {2, 2}, "cp": {2, -1}, "mv": {2, -1}, "rm": {1, -1}, "upload": {1, -1}, "download": {1, -1}, "trash": {0, -1}}
 	lim, ok := limits[cmd]
 	if !ok || n < lim[0] || lim[1] >= 0 && n > lim[1] || n != 1 && (o.name != "" || o.output != "") {
 		return nil, fail("命令或参数数量错误，请查看 --help")
@@ -296,11 +299,18 @@ func (b *app) dispatch(cmd string, a []string) error {
 	case "link":
 		return b.downloadLink(a[0])
 	case "status", "quota":
+		if cmd == "quota" && len(a) == 1 {
+			return b.directoryQuota(treeSpec(a))
+		}
 		q, e := c.Quota(ctx)
 		if e != nil {
 			return e
 		}
-		b.rows = append(b.rows, result{"logged_in": true, "demo": b.o.demo, "total": q.Total, "used": q.Used, "free": q.Free()})
+		if cmd == "status" {
+			b.rows = append(b.rows, result{"action": "status", "logged_in": true, "demo": b.o.demo, "session_valid": !b.o.demo})
+		} else {
+			b.rows = append(b.rows, result{"logged_in": true, "demo": b.o.demo, "total": q.Total, "used": q.Used, "free": q.Free()})
+		}
 		return nil
 	case "ls", "search":
 		var files []*drive.File

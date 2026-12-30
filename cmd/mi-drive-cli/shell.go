@@ -138,7 +138,7 @@ func shellPaths(cwd, local string, o *options, a []string, explicitTo bool) {
 		} else {
 			remote(1)
 		}
-	case "info", "link", "mkdir":
+	case "info", "link", "mkdir", "quota":
 		if len(a) > 1 {
 			remote(1)
 		}
@@ -181,10 +181,12 @@ func shellPrint(out io.Writer, cmd string, rows []result, err error, jsonMode bo
 		return
 	}
 	for _, row := range rows {
-		if printTreeRow(out, row) || printLocalRow(out, row, sizeMode) {
+		if printTreeRow(out, row) || printLocalRow(out, row, sizeMode) || printDirectoryQuota(out, row, sizeMode) {
 			continue
 		}
 		switch {
+		case row["action"] == "status":
+			printSessionStatus(out, row)
 		case row["action"] == "link":
 			fmt.Fprintln(out, row["url"])
 		case row["name"] != nil:
@@ -197,7 +199,7 @@ func shellPrint(out io.Writer, cmd string, rows []result, err error, jsonMode bo
 			}
 			fmt.Fprintf(out, "%v\t%v\t%v\t%q%s\n", row["id"], row["type"], displaySize(row["size"], sizeMode), row["name"], label)
 		case row["total"] != nil:
-			fmt.Fprintf(out, "已登录  已用 %s  总量 %s  可用 %s\n", displaySize(row["used"], sizeMode), displaySize(row["total"], sizeMode), displaySize(row["free"], sizeMode))
+			fmt.Fprintf(out, "已用 %s  总量 %s  可用 %s\n", displaySize(row["used"], sizeMode), displaySize(row["total"], sizeMode), displaySize(row["free"], sizeMode))
 		default:
 			b, _ := json.Marshal(row)
 			fmt.Fprintln(out, string(b))

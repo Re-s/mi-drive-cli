@@ -97,7 +97,7 @@ var completionFlags = map[string][]string{
 	"lls":  {"--all", "-a"},
 	"tree": {"--level", "-L", "--dirs-only"},
 	"ls":   {"--fast"}, "mkdir": {"--parents", "-p"},
-	"upload":   {"--recursive", "-r", "--to", "--name"},
+	"upload":   {"--recursive", "-r", "--to", "--name", "--jobs", "-j"},
 	"download": {"--output", "-o", "--dest-dir", "-O", "--overwrite"},
 	"trash":    {"--yes"},
 }
@@ -110,7 +110,7 @@ func completionValue(flag string) (kind string, directory, value bool) {
 		return "local", false, true
 	case "--dest-dir", "-O", "--config-dir":
 		return "local", true, true
-	case "--name", "--level", "-L":
+	case "--name", "--level", "-L", "--jobs", "-j":
 		return "", false, true
 	case "--size-mode":
 		return "size", false, true
@@ -198,7 +198,7 @@ func (c *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 							add(name, false)
 						}
 					}
-				case "cd", "ls", "tree":
+				case "cd", "ls", "tree", "quota":
 					kind, dirs = "remote", true
 				case "download":
 					if strings.HasPrefix(prefix, "@") {

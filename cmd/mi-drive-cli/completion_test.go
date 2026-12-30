@@ -32,6 +32,8 @@ func TestShellCompletion(t *testing.T) {
 		{"upload --rec", []string{"ursive "}, ""},
 		{"cd 工", []string{"作\\ 文档/"}, "/docs"},
 		{"tree 工", []string{"作\\ 文档/"}, "/docs"},
+		{"quota 工", []string{"作\\ 文档/"}, "/docs"},
+		{"quota fi", nil, "/docs"},
 		{"tree -L 2 工", []string{"作\\ 文档/"}, "/docs"},
 		{"tree --dir", []string{"s-only "}, ""},
 		{"tree -L ", nil, ""},

@@ -18,6 +18,34 @@ type transferProgress struct {
 	total, current   int64
 	start, last      time.Time
 	terminal, closed bool
+	samples          []progressSample
+	fileDetails      string
+}
+
+type progressSample struct {
+	at time.Time
+	n  int64
+}
+
+// Keep the sample immediately preceding the five-second window so sparse
+// block-completion callbacks are measured over their actual elapsed time.
+func (p *transferProgress) recentSpeed(now time.Time) float64 {
+	if len(p.samples) == 0 {
+		p.samples = append(p.samples, progressSample{p.start, 0})
+	}
+	for len(p.samples) > 1 && !p.samples[1].at.After(now.Add(-5*time.Second)) {
+		p.samples = p.samples[1:]
+	}
+	first := p.samples[0]
+	seconds := now.Sub(first.at).Seconds()
+	speed := 0.0
+	if seconds > 0 && p.current > first.n {
+		speed = float64(p.current-first.n) / seconds
+	}
+	if now.Sub(p.samples[len(p.samples)-1].at) >= 200*time.Millisecond {
+		p.samples = append(p.samples, progressSample{now, p.current})
+	}
+	return speed
 }
 
 func newProgress(label, name string, total int64, jsonMode bool, mode ...string) *transferProgress {
@@ -37,11 +65,18 @@ func newProgress(label, name string, total int64, jsonMode bool, mode ...string)
 func (p *transferProgress) Update(n int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed || p.out == nil {
+	p.updateLocked(n)
+}
+
+func (p *transferProgress) updateLocked(n int64) {
+	if p.closed {
 		return
 	}
 	if n > p.current {
 		p.current = n
+	}
+	if p.out == nil {
+		return
 	}
 	interval := time.Second
 	if p.terminal {
@@ -62,7 +97,7 @@ func (p *transferProgress) render(status string) {
 	if p.total > 0 {
 		percent = 100 * float64(n) / float64(p.total)
 	}
-	speed := float64(n) / time.Since(p.start).Seconds()
+	speed := p.recentSpeed(time.Now())
 	eta := "--"
 	if speed > 0 && p.total >= n {
 		eta = (time.Duration(float64(p.total-n)/speed) * time.Second).String()
@@ -74,7 +109,11 @@ func (p *transferProgress) render(status string) {
 			suffix = ""
 		}
 	}
-	fmt.Fprintf(p.out, "%s%s  %5.1f%%  %s / %s  %s/s  剩余 %s%s%s", prefix, p.label, percent, formatSize(float64(n), p.sizeMode), formatSize(float64(p.total), p.sizeMode), formatSize(speed, p.sizeMode), eta, status, suffix)
+	detail := ""
+	if p.fileDetails != "" {
+		detail = "  " + p.fileDetails
+	}
+	fmt.Fprintf(p.out, "%s%s  %5.1f%%  %s / %s  近期速度 %s/s  剩余 %s%s%s%s", prefix, p.label, percent, formatSize(float64(n), p.sizeMode), formatSize(float64(p.total), p.sizeMode), formatSize(speed, p.sizeMode), eta, detail, status, suffix)
 	p.last = time.Now()
 }
 
