@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export CGO_ENABLED=0
 arch=${ARCH:-amd64}
 case "$arch" in amd64|arm64) ;; *) echo 'ARCH must be amd64 or arm64' >&2; exit 2;; esac
-version=${VERSION:-2.3.0~dev2}
+version=${VERSION:-2.3.0~dev3}
 go mod verify
 hostos=$(go env GOHOSTOS)
 hostarch=$(go env GOHOSTARCH)

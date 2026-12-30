@@ -61,6 +61,18 @@ def main():
             read_until('mi-drive:"/工作文档"> ')
             os.write(fd, b"lpwd\r")
             read_until(str(folder))
+            # Recall two distinct commands, restore an unfinished draft with
+            # Down, and edit a recalled command before executing it.
+            os.write(fd, b"size bytes\r")
+            read_until("文件大小显示： bytes")
+            os.write(fd, b"size iec\r")
+            read_until("文件大小显示： iec")
+            os.write(fd, b"\x1b[A\x1b[A\r")
+            read_until("文件大小显示： bytes")
+            os.write(fd, b"size human\x1b[A\x1b[B\r")
+            read_until("文件大小显示： human")
+            os.write(fd, b"\x1b[A\x17iec\r")
+            read_until("文件大小显示： iec")
             # Two candidates after a two-rune/four-cell Chinese prefix used to
             # panic in readline's padding calculation. Also exercise selection
             # navigation when the terminal is narrower than a candidate.
@@ -75,7 +87,10 @@ def main():
             _, status = os.waitpid(pid, 0)
             pid = None
             assert os.waitstatus_to_exitcode(status) == 0
-            print("PASS: PTY completion, Chinese multi-candidates, narrow-terminal navigation and exit (offline)")
+            assert sorted(str(p.relative_to(temp)) for p in Path(temp).rglob("*") if p.is_file()) == [
+                "local space/归档a.apk", "local space/归档b.apk"
+            ], "shell must not create persistent history files"
+            print("PASS: PTY history Up/Down/draft/edit, completion, narrow-terminal navigation, no history file (offline)")
         finally:
             os.close(fd)
             if pid is not None:

@@ -44,12 +44,16 @@ jobs:
       - run: sh packaging/build-cli.sh
         env:
           ARCH: ${{ matrix.arch }}
+      - name: Stage flat release artifacts
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist
+          cp "bin/mi-drive-cli-linux-$ARCH" mi-drive-cli_*_"$ARCH".deb dist/
       - uses: actions/upload-artifact@v4
         with:
           name: mi-drive-cli-linux-${{ matrix.arch }}
-          path: |
-            bin/mi-drive-cli-linux-${{ matrix.arch }}
-            mi-drive-cli_*_${{ matrix.arch }}.deb
+          path: dist/
   release:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
     needs: [test, build]
@@ -69,7 +73,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum mi-drive-cli-linux-* mi-drive-cli_*.deb > SHA256SUMS
+          # GitHub normalizes '~' in asset filenames to '.'.
+          sha256sum mi-drive-cli-linux-* mi-drive-cli_*.deb | sed 's/~/./g' > SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" mi-drive-cli-linux-* mi-drive-cli_*.deb SHA256SUMS --clobber
           else

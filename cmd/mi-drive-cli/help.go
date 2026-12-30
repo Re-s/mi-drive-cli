@@ -18,7 +18,7 @@ var commandDescriptions = map[string]string{
 	"upload":   "upload [-r] 本地路径... [--to 远程目录] [--name 新名称]\n  默认上传到根目录（shell 中默认当前云盘目录）。同名文件由服务端处理，可能自动改名。\n  --name 仅用于单文件。目录需 -r；不跟随符号链接，空文件拒绝上传。\n  按文件大小选择 4/8/16 MiB 块；结束时核对云端大小、目录和 SHA-1。\n  无跨进程断点续传。大文件完整验证状态见 docs/large-file-upload.md。",
 	"download": "download 远程路径... [-O 本地目录 | -o 本地文件] [--overwrite]\n  默认保存到本地当前目录；-o 仅用于单个目标。目录递归下载，但不允许下载云盘根目录。\n  shell 内可用 download @all 或 download @1,3-5 引用最近搜索结果；同名文件需分批下载。\n  写入临时文件，核对大小及可用 SHA-1 后发布；缺失 SHA-1 时明确显示仅大小已校验。\n  默认拒绝覆盖；--overwrite 允许替换文件或合并目录。加密文件在传输前拒绝。\n  批量下载遇错停止，保留已完成文件；无断点续传。",
 	"link":     "link 远程文件或id:ID [--json]\n  获取服务端签名的临时 HTTPS 下载地址，不下载文件内容。目录和加密文件拒绝。\n  文本模式仅在 stdout 输出地址；--json 包含 expires_at（未知时 null）。\n  地址具有文件访问权限，请勿公开、写入 Git 或日志；过期后重新获取。\n  免 Cookie 与 Range 是否可用以实际存储节点响应为准，不保证固定有效期。",
-	"shell":    "shell\n  交互模式，支持 cd/pwd、lcd/lpwd、引号与相对路径；help 查看详细说明。\n  终端支持 Tab 补全命令、选项及本地/云盘路径，方向键移动光标；不保存历史。\n  不是本地 Bash，不执行系统命令；无管道、重定向、变量及通配符展开。\n  Ctrl-D 或 exit 退出；顶层不支持 --json，单条交互命令可使用 --json。",
+	"shell":    "shell\n  交互模式，支持 cd/pwd、lcd/lpwd、引号与相对路径；help 查看详细说明。\n  终端支持 Tab 补全，左右键移动光标；上下键切换本次会话历史输入，可编辑后回车执行。\n  历史最多 500 条，仅保存在内存中，退出后清除，不写入历史文件。\n  不是本地 Bash，不执行系统命令；无管道、重定向、变量及通配符展开。\n  Ctrl-D 或 exit 退出；顶层不支持 --json，单条交互命令可使用 --json。",
 	"version":  "version | --version\n  显示 CLI 版本。",
 	"help":     "help [命令] | 命令 --help\n  查看总览或单个命令的用法、默认行为和限制。",
 }

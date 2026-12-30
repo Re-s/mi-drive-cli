@@ -30,6 +30,7 @@ const shellHelp = `云盘交互模式（不是本地 Bash）：
 远程路径相对当前云盘目录；上传默认到当前云盘目录。
 本地路径相对 lcd 目录（不会改变程序进程目录）。支持引号和反斜杠。
 终端支持 Tab 补全命令、选项、本地/云盘路径；多候选时继续按 Tab 查看/选择。
+↑/↓ 切换本次会话的历史输入（最多 500 条），可编辑后回车执行；退出后清除，不写磁盘。
 cd/lcd 只补全目录，upload 补全本地路径，--to 补全云盘目录；支持方向键编辑。
 云盘补全只读列目录，最多等待 4 秒；失败不改动输入。管道输入不启用行编辑。
 支持单条命令的 --json；不支持管道、重定向、变量/通配符展开或执行本地程序。
@@ -201,7 +202,8 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 	completer := &shellCompleter{ctx: ctx, base: base}
 	if in == os.Stdin && out == os.Stdout && readline.DefaultIsTerminal() {
 		editor, err = readline.NewEx(&readline.Config{
-			AutoComplete: completer, HistoryLimit: -1, DisableAutoSaveHistory: true,
+			// Keep recall in memory only: commands can contain bearer URLs.
+			AutoComplete: completer, HistoryLimit: 500, HistoryFile: "",
 			Stdout: out, Stderr: errOut,
 		})
 		if err != nil {
