@@ -21,7 +21,7 @@ import (
 	flag "github.com/spf13/pflag"
 )
 
-const cliVersion = "2.3.0-dev.3"
+const cliVersion = "2.3.0-dev.7"
 
 const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
 用法：mi-drive-cli [通用选项] 命令 [参数] [命令选项]
@@ -34,6 +34,8 @@ const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
 
 浏览与空间
   ls [目录] [--fast]        列出全部分页；--fast 跳过文件加密标记检查
+  tree [目录] [-L 层数] [--dirs-only]  树形显示目录，默认 3 层，只读
+  lls [本地路径] [-a]       列出本地文件；-a 包含隐藏项，无需登录
   info 路径                 文件/目录详情；支持 id:数字
   search 关键词             全盘搜索（不局限于交互模式当前目录）
   quota                     空间用量
@@ -54,7 +56,7 @@ const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
 路径与安全
   单次命令的远程路径从根目录解析；shell 中相对当前云盘目录。
   上传默认到根目录（shell 中为当前云盘目录）；下载默认到本地当前目录。
-  不执行本地 Bash，不支持管道/通配符展开。永久删除必须 --yes。
+  不执行本地 Bash，不支持管道；仅 upload 支持本地路径通配符。永久删除必须 --yes。
   E2EE 与实验性 --web 入口暂时停用，不修改账号保护设置；加密文件拒绝传输。
 
 通用选项
@@ -62,13 +64,16 @@ const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
   --size-mode human|bytes|iec 文件大小显示，默认 human（KB/MB/GB，1000 进制）
   --config-dir 目录         登录配置目录，默认 ~/.config/mi-drive-cli
   -d, --debug / --log-file 文件   调试日志；不记录凭据和直链
-  --demo                    离线只读演示（ls/info/search/quota/status/trash list）
+  --demo                    离线只读演示（ls/tree/info/search/quota/status/trash list）
 
 示例：mi-drive-cli shell
       mi-drive-cli upload ./example.zip --to /tmp
       mi-drive-cli help download`
 
 type options struct {
+	localAll                                              bool
+	treeDepth                                             int
+	treeDirs                                              bool
 	readOnly                                              bool
 	cacheDir                                              string
 	cacheMax                                              int64
@@ -84,6 +89,9 @@ func parse(argv []string) (o options, a []string, err error) {
 	base, _ := os.UserConfigDir()
 	f := flag.NewFlagSet("mi-drive-cli", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	f.BoolVarP(&o.localAll, "all", "a", false, "")
+	f.IntVarP(&o.treeDepth, "level", "L", 3, "")
+	f.BoolVar(&o.treeDirs, "dirs-only", false, "")
 	f.BoolVar(&o.readOnly, "read-only", false, "")
 	f.StringVar(&o.cacheDir, "cache-dir", "", "")
 	f.Int64Var(&o.cacheMax, "cache-max-size", 10<<30, "")
@@ -133,7 +141,7 @@ func parse(argv []string) (o options, a []string, err error) {
 	if o.web && (len(a) != 2 || (a[0] != "upload" && a[0] != "download") || o.recursive || o.name != "" || o.demo) {
 		err = errors.New("--web 仅支持单文件")
 	}
-	allowed := map[string]string{"fast": "ls", "recursive": "upload", "to": "upload", "name": "upload", "parents": "mkdir", "overwrite": "download", "output": "download", "dest-dir": "download", "yes": "trash", "read-only": "mount", "cache-dir": "mount", "cache-max-size": "mount"}
+	allowed := map[string]string{"all": "lls", "level": "tree", "dirs-only": "tree", "fast": "ls", "recursive": "upload", "to": "upload", "name": "upload", "parents": "mkdir", "overwrite": "download", "output": "download", "dest-dir": "download", "yes": "trash", "read-only": "mount", "cache-dir": "mount", "cache-max-size": "mount"}
 	f.Visit(func(v *flag.Flag) {
 		if cmd := allowed[v.Name]; cmd != "" && cmd != a[0] {
 			err = errors.New("选项与命令不匹配")
@@ -144,6 +152,9 @@ func parse(argv []string) (o options, a []string, err error) {
 	}
 	if o.cacheMax <= 0 || (f.Changed("cache-dir") && o.cacheDir == "") {
 		err = errors.New("缓存目录不能为空，缓存上限必须大于零")
+	}
+	if o.treeDepth < 1 || o.treeDepth > 256 {
+		err = errors.New("tree 层数必须为 1 到 256")
 	}
 	return
 }
@@ -405,6 +416,9 @@ func run() (rc int) {
 		}
 	} else {
 		for _, row := range rows {
+			if printTreeRow(os.Stdout, row) || printLocalRow(os.Stdout, row, o.sizeMode) {
+				continue
+			}
 			if row["action"] == "link" {
 				fmt.Println(row["url"])
 				fmt.Fprintln(os.Stderr, "临时直链具有文件访问权限，请勿公开；有效期以服务端为准。")

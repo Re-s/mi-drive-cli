@@ -69,10 +69,17 @@ func execute(ctx context.Context, o options, args []string, l *log.Logger) ([]re
 		return nil, problem{Stage: "features", Reason: "feature_disabled", Message: "E2EE 与实验性网页传输入口暂时停用；不会修改账号保护设置，请使用官方客户端处理加密文件。"}
 	}
 	n := len(a)
-	limits := map[string][2]int{"login": {}, "logout": {}, "status": {}, "quota": {}, "ls": {0, 1}, "info": {1, 1}, "link": {1, 1}, "mkdir": {1, 1}, "search": {1, 1}, "rename": {2, 2}, "cp": {2, -1}, "mv": {2, -1}, "rm": {1, -1}, "upload": {1, -1}, "download": {1, -1}, "trash": {0, -1}}
+	limits := map[string][2]int{"login": {}, "logout": {}, "status": {}, "quota": {}, "lls": {0, 1}, "tree": {0, 1}, "ls": {0, 1}, "info": {1, 1}, "link": {1, 1}, "mkdir": {1, 1}, "search": {1, 1}, "rename": {2, 2}, "cp": {2, -1}, "mv": {2, -1}, "rm": {1, -1}, "upload": {1, -1}, "download": {1, -1}, "trash": {0, -1}}
 	lim, ok := limits[cmd]
 	if !ok || n < lim[0] || lim[1] >= 0 && n > lim[1] || n != 1 && (o.name != "" || o.output != "") {
 		return nil, fail("命令或参数数量错误，请查看 --help")
+	}
+	if cmd == "lls" {
+		spec := "."
+		if len(a) == 1 {
+			spec = a[0]
+		}
+		return localList(ctx, spec, o.localAll)
 	}
 	if cmd == "trash" && n > 0 {
 		switch a[0] {
@@ -99,13 +106,20 @@ func execute(ctx context.Context, o options, args []string, l *log.Logger) ([]re
 	}
 	if o.demo {
 		switch cmd {
-		case "info", "ls", "search", "quota", "status":
+		case "info", "ls", "tree", "search", "quota", "status":
 		case "trash":
 			if n > 1 {
 				return nil, fail("演示模式只读")
 			}
 		default:
 			return nil, fail("演示模式只读")
+		}
+	}
+	if cmd == "upload" {
+		var err error
+		a, err = uploadPaths(ctx, a, o)
+		if err != nil {
+			return nil, err
 		}
 	}
 	l.Printf("start command=%s demo=%t", cmd, o.demo)
@@ -277,6 +291,8 @@ send:
 func (b *app) dispatch(cmd string, a []string) error {
 	ctx, c := b.ctx, b.c
 	switch cmd {
+	case "tree":
+		return b.tree(treeSpec(a))
 	case "link":
 		return b.downloadLink(a[0])
 	case "status", "quota":

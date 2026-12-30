@@ -94,7 +94,9 @@ func completionEscape(s string, quote rune) string {
 }
 
 var completionFlags = map[string][]string{
-	"ls": {"--fast"}, "mkdir": {"--parents", "-p"},
+	"lls":  {"--all", "-a"},
+	"tree": {"--level", "-L", "--dirs-only"},
+	"ls":   {"--fast"}, "mkdir": {"--parents", "-p"},
 	"upload":   {"--recursive", "-r", "--to", "--name"},
 	"download": {"--output", "-o", "--dest-dir", "-O", "--overwrite"},
 	"trash":    {"--yes"},
@@ -108,7 +110,7 @@ func completionValue(flag string) (kind string, directory, value bool) {
 		return "local", false, true
 	case "--dest-dir", "-O", "--config-dir":
 		return "local", true, true
-	case "--name":
+	case "--name", "--level", "-L":
 		return "", false, true
 	case "--size-mode":
 		return "size", false, true
@@ -145,7 +147,7 @@ func (c *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 		candidates = append(candidates, suffix)
 	}
 	if len(words) == 1 {
-		for _, name := range []string{"cd", "pwd", "lcd", "lpwd", "ls", "info", "link", "mkdir", "rename", "mv", "cp", "rm", "upload", "download", "status", "quota", "search", "trash", "help", "version", "size", "exit", "quit"} {
+		for _, name := range []string{"cd", "pwd", "lcd", "lpwd", "lls", "ls", "tree", "info", "link", "mkdir", "rename", "mv", "cp", "rm", "upload", "download", "status", "quota", "search", "trash", "help", "version", "size", "exit", "quit"} {
 			add(name, false)
 		}
 	} else {
@@ -196,7 +198,7 @@ func (c *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 							add(name, false)
 						}
 					}
-				case "cd", "ls":
+				case "cd", "ls", "tree":
 					kind, dirs = "remote", true
 				case "download":
 					if strings.HasPrefix(prefix, "@") {
@@ -214,7 +216,7 @@ func (c *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 					kind, dirs = "remote", true
 				case "lcd":
 					kind, dirs = "local", true
-				case "upload":
+				case "upload", "lls":
 					kind = "local"
 				}
 			}

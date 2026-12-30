@@ -19,21 +19,23 @@ import (
 
 const shellHelp = `云盘交互模式（不是本地 Bash）：
   pwd | cd [远程目录] | cd - | ls [目录] | info 文件 | link 文件
+  tree [目录] [-L 层数] [--dirs-only]  树形显示，默认当前目录、最多 3 层
   mkdir [-p] 目录 | rename 路径 新名称 | mv/cp 路径... 目录 | rm 路径...
   upload 本地路径... [--to 远程目录] | download 远程路径... [-o 本地文件]
-  lcd 本地目录 | lpwd | status | quota | search 关键词或文件名模式 | trash ...
+  lcd 本地目录 | lpwd | lls [本地路径] [-a] | status | quota | search 关键词或文件名模式 | trash ...
   search "*.apk"  全盘搜索 APK 文件并编号（不区分大小写，支持 * 和 ?）
   download @all [-O 本地目录] | download @1,3-5 [-O 本地目录]
   @ 引用最近一次搜索结果；同名文件需分批下载到不同目录。其他命令不会改变编号。
-  help | exit | quit
+  help [命令] | 命令 -h / --help | exit | quit
   size [human|bytes|iec]  查看/切换本次会话大小显示；默认 human（KB/MB/GB，1000 进制）
 远程路径相对当前云盘目录；上传默认到当前云盘目录。
-本地路径相对 lcd 目录（不会改变程序进程目录）。支持引号和反斜杠。
+本地路径相对 lcd 目录（不会改变程序进程目录）；支持 ~、~/子目录、引号和反斜杠。
 终端支持 Tab 补全命令、选项、本地/云盘路径；多候选时继续按 Tab 查看/选择。
 ↑/↓ 切换本次会话的历史输入（最多 500 条），可编辑后回车执行；退出后清除，不写磁盘。
 cd/lcd 只补全目录，upload 补全本地路径，--to 补全云盘目录；支持方向键编辑。
 云盘补全只读列目录，最多等待 4 秒；失败不改动输入。管道输入不启用行编辑。
-支持单条命令的 --json；不支持管道、重定向、变量/通配符展开或执行本地程序。
+upload 支持多文件及本地通配符 *、?、[abc]（可匹配隐藏项）；目录仍需 -r。
+支持单条命令的 --json；不支持管道、重定向、变量展开或执行本地程序。
 Ctrl-D 退出；Ctrl-C 取消操作并退出。不会将命令或直链写入历史文件。`
 
 // splitShell only tokenizes; input is never sent to a system shell.
@@ -108,6 +110,15 @@ func remoteShellPath(cwd, spec string) string {
 }
 
 func localShellPath(cwd, spec string) string {
+	// Expand only the current user's home, never ~user or remote paths.
+	if spec == "~" || strings.HasPrefix(spec, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			if spec == "~" {
+				return filepath.Clean(home)
+			}
+			return filepath.Join(home, spec[2:])
+		}
+	}
 	if filepath.IsAbs(spec) {
 		return filepath.Clean(spec)
 	}
@@ -117,7 +128,11 @@ func localShellPath(cwd, spec string) string {
 func shellPaths(cwd, local string, o *options, a []string, explicitTo bool) {
 	remote := func(i int) { a[i] = remoteShellPath(cwd, a[i]) }
 	switch a[0] {
-	case "ls":
+	case "lls":
+		for i := 1; i < len(a); i++ {
+			a[i] = localShellPath(local, a[i])
+		}
+	case "ls", "tree":
 		if len(a) == 1 {
 			a = append(a, cwd)
 		} else {
@@ -166,6 +181,9 @@ func shellPrint(out io.Writer, cmd string, rows []result, err error, jsonMode bo
 		return
 	}
 	for _, row := range rows {
+		if printTreeRow(out, row) || printLocalRow(out, row, sizeMode) {
+			continue
+		}
 		switch {
 		case row["action"] == "link":
 			fmt.Fprintln(out, row["url"])
@@ -289,6 +307,28 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 			continue
 		}
 		cmd := argv[0]
+		// Handle help before built-ins or any session-state changes. A literal
+		// -h/--help after -- remains a positional argument.
+		showHelp := false
+		for _, arg := range argv {
+			if arg == "--" {
+				break
+			}
+			if arg == "-h" || arg == "--help" {
+				showHelp = true
+				break
+			}
+		}
+		if showHelp {
+			if cmd == "-h" || cmd == "--help" {
+				fmt.Fprintln(out, shellHelp)
+			} else if text, err := commandHelp([]string{cmd}); err != nil {
+				fmt.Fprintln(errOut, err)
+			} else {
+				fmt.Fprintln(out, text)
+			}
+			continue
+		}
 		if cmd == "search" {
 			// Never leave an older selection active after a failed search.
 			searchRows = nil
@@ -391,7 +431,13 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 			continue
 		}
 		if args[0] == "help" {
-			fmt.Fprintln(out, shellHelp)
+			if len(args) == 1 {
+				fmt.Fprintln(out, shellHelp)
+			} else if text, helpErr := commandHelp(args[1:]); helpErr != nil {
+				fmt.Fprintln(errOut, helpErr)
+			} else {
+				fmt.Fprintln(out, text)
+			}
 			continue
 		}
 		if args[0] == "version" {
@@ -399,8 +445,11 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 			continue
 		}
 		// ls with no argument must be materialized before rewriting paths.
-		if args[0] == "ls" && len(args) == 1 {
+		if (args[0] == "ls" || args[0] == "tree") && len(args) == 1 {
 			args = append(args, cwd)
+		}
+		if args[0] == "lls" && len(args) == 1 {
+			args = append(args, local)
 		}
 		explicitTo := false
 		for _, arg := range argv {

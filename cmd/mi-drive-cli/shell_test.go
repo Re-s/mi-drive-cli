@@ -42,6 +42,7 @@ func TestShellPaths(t *testing.T) {
 		wantTo   string
 	}{
 		{[]string{"ls", ".."}, "", false, []string{"ls", "/"}, ""},
+		{[]string{"tree", ".."}, "", false, []string{"tree", "/"}, ""},
 		{[]string{"info", "id:123"}, "", false, []string{"info", "id:123"}, ""},
 		{[]string{"rename", "a", "b"}, "", false, []string{"rename", "/docs/a", "b"}, ""},
 		{[]string{"mv", "a", "../tmp"}, "", false, []string{"mv", "/docs/a", "/tmp"}, ""},
