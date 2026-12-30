@@ -5,12 +5,13 @@ cd "$(dirname "$0")/.."
 export CGO_ENABLED=0
 arch=${ARCH:-amd64}
 case "$arch" in amd64|arm64) ;; *) echo 'ARCH must be amd64 or arm64' >&2; exit 2;; esac
-version=${VERSION:-2.3.0~dev1}
+version=${VERSION:-2.3.0~dev2}
 go mod verify
 hostos=$(go env GOHOSTOS)
 hostarch=$(go env GOHOSTARCH)
 (cd third_party/xiaomi-drive-go && GOOS="$hostos" GOARCH="$hostarch" go test ./...)
 GOOS="$hostos" GOARCH="$hostarch" go test ./...
+GOOS="$hostos" GOARCH="$hostarch" go test github.com/chzyer/readline
 binary="bin/mi-drive-cli-linux-$arch"
 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$binary" ./cmd/mi-drive-cli
 if [ "$hostos" = linux ] && [ "$arch" = "$hostarch" ]; then cp "$binary" bin/mi-drive-cli; fi

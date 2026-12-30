@@ -198,7 +198,13 @@ func (c *shellCompleter) Do(line []rune, pos int) ([][]rune, int) {
 					}
 				case "cd", "ls":
 					kind, dirs = "remote", true
-				case "info", "link", "rm", "download", "cp", "mv":
+				case "download":
+					if strings.HasPrefix(prefix, "@") {
+						add("@all", false)
+					} else {
+						kind = "remote"
+					}
+				case "info", "link", "rm", "cp", "mv":
 					kind = "remote"
 				case "rename":
 					if positional == 0 {

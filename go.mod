@@ -4,6 +4,8 @@ go 1.24
 
 replace github.com/Guyuepp/xiaomi-drive-go => ./third_party/xiaomi-drive-go
 
+replace github.com/chzyer/readline => ./third_party/readline
+
 require (
 	github.com/Guyuepp/xiaomi-drive-go v0.1.0
 	github.com/chzyer/readline v1.5.1

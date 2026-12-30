@@ -21,7 +21,10 @@ const shellHelp = `云盘交互模式（不是本地 Bash）：
   pwd | cd [远程目录] | cd - | ls [目录] | info 文件 | link 文件
   mkdir [-p] 目录 | rename 路径 新名称 | mv/cp 路径... 目录 | rm 路径...
   upload 本地路径... [--to 远程目录] | download 远程路径... [-o 本地文件]
-  lcd 本地目录 | lpwd | status | quota | search 关键词 | trash ...
+  lcd 本地目录 | lpwd | status | quota | search 关键词或文件名模式 | trash ...
+  search "*.apk"  全盘搜索 APK 文件并编号（不区分大小写，支持 * 和 ?）
+  download @all [-O 本地目录] | download @1,3-5 [-O 本地目录]
+  @ 引用最近一次搜索结果；同名文件需分批下载到不同目录。其他命令不会改变编号。
   help | exit | quit
   size [human|bytes|iec]  查看/切换本次会话大小显示；默认 human（KB/MB/GB，1000 进制）
 远程路径相对当前云盘目录；上传默认到当前云盘目录。
@@ -166,6 +169,9 @@ func shellPrint(out io.Writer, cmd string, rows []result, err error, jsonMode bo
 		case row["action"] == "link":
 			fmt.Fprintln(out, row["url"])
 		case row["name"] != nil:
+			if row["selection"] != nil {
+				fmt.Fprintf(out, "@%v\t", row["selection"])
+			}
 			label := ""
 			if row["has_encrypt_info"] == true {
 				label = " [已加密]"
@@ -186,6 +192,7 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 		return err
 	}
 	cwd, previous := "/", "/"
+	var searchRows []result
 	sizeMode := base.sizeMode
 	if sizeMode == "" {
 		sizeMode = "human"
@@ -280,6 +287,10 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 			continue
 		}
 		cmd := argv[0]
+		if cmd == "search" {
+			// Never leave an older selection active after a failed search.
+			searchRows = nil
+		}
 		switch cmd {
 		case "size":
 			if len(argv) > 2 || (len(argv) == 2 && !validSizeMode(argv[1])) {
@@ -395,6 +406,24 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 				explicitTo = true
 			}
 		}
+		searchPattern := ""
+		if args[0] == "search" {
+			if len(args) == 2 {
+				searchPattern = args[1]
+				args[1], err = shellSearchQuery(searchPattern)
+				if err != nil {
+					fmt.Fprintln(errOut, "错误：", err)
+					continue
+				}
+			}
+		}
+		if args[0] == "download" {
+			args, err = shellDownloadSelection(args, searchRows)
+			if err != nil {
+				fmt.Fprintln(errOut, "错误：", err)
+				continue
+			}
+		}
 		shellPaths(cwd, local, &o, args, explicitTo)
 		commandLog := l
 		closeLog := func() {}
@@ -407,6 +436,13 @@ func runShell(ctx context.Context, base options, l *log.Logger, in io.Reader, ou
 		}
 		rows, err := execute(ctx, o, args, commandLog)
 		closeLog()
+		if args[0] == "search" && err == nil {
+			rows = shellSearchResults(rows, searchPattern)
+			searchRows = rows
+			if !o.json {
+				fmt.Fprintf(out, "找到 %d 个文件；download @all 下载全部，download @1,3-5 选择下载（-O 指定本地目录）。\n", len(rows))
+			}
+		}
 		shellPrint(out, args[0], rows, err, o.json, o.sizeMode)
 		if err != nil && !o.json {
 			fmt.Fprintln(errOut, "错误：", explain(err).Message)

@@ -20,6 +20,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mi-drive-tab-") as temp:
         folder = Path(temp) / "local space"
         folder.mkdir()
+        for name in ("归档a.apk", "归档b.apk"):
+            (folder / name).write_bytes(b"apk")
         pid, fd = pty.fork()
         if pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
@@ -59,11 +61,21 @@ def main():
             read_until('mi-drive:"/工作文档"> ')
             os.write(fd, b"lpwd\r")
             read_until(str(folder))
+            # Two candidates after a two-rune/four-cell Chinese prefix used to
+            # panic in readline's padding calculation. Also exercise selection
+            # navigation when the terminal is narrower than a candidate.
+            for width in (120, 12):
+                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, width, 0, 0))
+                os.kill(pid, signal.SIGWINCH)
+                os.write(fd, "upload 归档\t".encode())
+                read_until("归档a.apk")
+                os.write(fd, b"\t\x1b[B\x07\x15lpwd\r")
+                read_until(str(folder))
             os.write(fd, b"exit\r")
             _, status = os.waitpid(pid, 0)
             pid = None
             assert os.waitstatus_to_exitcode(status) == 0
-            print("PASS: PTY command/remote Chinese/local spaces completion and exit (offline)")
+            print("PASS: PTY completion, Chinese multi-candidates, narrow-terminal navigation and exit (offline)")
         finally:
             os.close(fd)
             if pid is not None:

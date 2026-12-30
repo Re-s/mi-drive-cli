@@ -21,7 +21,7 @@ import (
 	flag "github.com/spf13/pflag"
 )
 
-const cliVersion = "2.3.0-dev.1"
+const cliVersion = "2.3.0-dev.2"
 
 const usage = `mi-drive-cli ` + cliVersion + ` — 小米云盘（非官方）
 用法：mi-drive-cli [通用选项] 命令 [参数] [命令选项]
